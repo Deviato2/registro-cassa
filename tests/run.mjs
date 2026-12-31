@@ -16,11 +16,11 @@ const rec = html.match(/function occ\(r,i\)\{[\s\S]*?\n\}\nfunction recDue[\s\S]
 const api = new Function(pure + helpers + rec +
   ';return {parseNum,parseDate,parseCSV,parse1Money,effOf,accountsFrom,evalExpr,recDue,recNext,addMonths,monthsBetween,addDays,daysBetween,' +
   'sumEU,amtFitPx,sameDaysWindow,spendCompare,forecastCalc,heatDays,weekdayAvg,catDeltas,balanceSeries,tplClean,parseReleaseBuild,releaseNotes,' +
-  'encryptBackup,decryptBackup,isEncBackup,normLook,homeLayoutClean,swipeAction,scrubIndex,seasonHue};')();
+  'encryptBackup,decryptBackup,isEncBackup,normLook,homeLayoutClean,swipeAction,scrubIndex,seasonHue,sheetScrollKeep};')();
 const { addDays, daysBetween, parseNum, parseDate, parseCSV, parse1Money, effOf, accountsFrom, evalExpr, recDue, recNext,
   sumEU, amtFitPx, sameDaysWindow, spendCompare, forecastCalc, heatDays, weekdayAvg, catDeltas, balanceSeries, tplClean,
   parseReleaseBuild, releaseNotes, encryptBackup, decryptBackup, isEncBackup,
-  normLook, homeLayoutClean, swipeAction, scrubIndex, seasonHue } = api;
+  normLook, homeLayoutClean, swipeAction, scrubIndex, seasonHue, sheetScrollKeep } = api;
 
 let n = 0;
 const eq = (a, b, msg) => { assert.deepStrictEqual(a, b, msg); n++; };
@@ -295,5 +295,18 @@ eq(scrubIndex(999,100,300,31),30);
 eq(scrubIndex(200,100,0,31),0);
 // header stagionale: valori validi e clamp
 eq(seasonHue(1),205); eq(seasonHue(12),240); eq(seasonHue(0),205); eq(seasonHue(99),240);
+
+// --- glitch fogli: scroll tenuto solo per lo stesso foglio ---
+eq(sheetScrollKeep('settings','settings',true),true);
+eq(sheetScrollKeep('settings','disp',true),false);   // altro foglio: si riparte dall'alto
+eq(sheetScrollKeep(null,'settings',false),false);    // apertura da chiuso
+eq(sheetScrollKeep('settings','settings',false),false);
+// regressione glitch apertura: classe anim gia' nel markup, non aggiunta dopo
+// l'inserimento (in WebView un frame a posizione finale = flash)
+eq(html.includes(`html=html.replace('class="sbd"','class="sbd anim"')`),true);
+eq(html.includes("sb.classList.add('anim')"),false);
+eq(html.includes('body.sheet-open .top'),true);      // niente backdrop-filter sotto il foglio
+eq(html.includes("setTimeout(()=>v.classList.remove('anim','tabin'),520)"),true); // anim view one-shot
+eq(html.includes('#view.anim .donut svg'),true);     // donut non riparte a ogni re-render
 
 console.log(`OK: ${n} test passati`);
