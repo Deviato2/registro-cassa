@@ -22,14 +22,9 @@ jobs:
           cp prices.json /tmp/prices.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git ls-remote --exit-code --heads origin prezzi >/dev/null 2>&1; then
-            git fetch origin prezzi
-            git checkout prezzi
-          else
-            git checkout --orphan prezzi
-            git rm -rf . >/dev/null 2>&1 || true
-          fi
+          git fetch origin prezzi
+          git checkout prezzi
           cp /tmp/prices.json prices.json
           git add prices.json
-          git diff --cached --quiet || git commit -m "Prezzi ETF giornalieri"
+          git diff --cached --quiet || git commit -m "Prezzi ETF e bond $(date -u +%F)"
           git push origin prezzi
