@@ -16,7 +16,7 @@ const rec = html.match(/function occ\(r,i\)\{[\s\S]*?\n\}\nfunction recDue[\s\S]
 const api = new Function(pure + helpers + rec +
   ';return {parseNum,parseDate,parseCSV,parse1Money,effOf,accountsFrom,evalExpr,recDue,recNext,addMonths,monthsBetween,addDays,daysBetween,' +
   'sumEU,amtFitPx,sameDaysWindow,spendCompare,forecastCalc,heatDays,weekdayAvg,catDeltas,balanceSeries,tplClean,parseReleaseBuild,releaseNotes,' +
-  'encryptBackup,decryptBackup,isEncBackup,normLook,homeLayoutClean,swipeAction,scrubIndex,seasonHue,sheetScrollKeep,invClean,posValue,posPMC,posGain,invTotals,patrimonioCalc,applyBuy,applySell,pacSuggest,snapUpsert,incomeTotals,maturityList,invCsvParse,invCsvExport,invPackParse,invPackExport,invPackSummary,invSectionEmpty};')();
+  'encryptBackup,decryptBackup,isEncBackup,normLook,homeLayoutClean,swipeAction,scrubIndex,seasonHue,sheetScrollKeep,invClean,posValue,posPMC,posGain,invTotals,patrimonioCalc,patLiq,applyBuy,applySell,pacSuggest,snapUpsert,incomeTotals,maturityList,invCsvParse,invCsvExport,invPackParse,invPackExport,invPackSummary,invSectionEmpty};')();
 const { addDays, daysBetween, parseNum, parseDate, parseCSV, parse1Money, effOf, accountsFrom, evalExpr, recDue, recNext,
   sumEU, amtFitPx, sameDaysWindow, spendCompare, forecastCalc, heatDays, weekdayAvg, catDeltas, balanceSeries, tplClean,
   parseReleaseBuild, releaseNotes, encryptBackup, decryptBackup, isEncBackup,
@@ -310,7 +310,7 @@ eq(html.includes("setTimeout(()=>v.classList.remove('anim','tabin'),520)"),true)
 eq(html.includes('#view.anim .donut svg'),true);     // donut non riparte a ogni re-render
 
 // --- investimenti / patrimonio ---
-const { invClean, posValue, posPMC, posGain, invTotals, patrimonioCalc, applyBuy,
+const { invClean, posValue, posPMC, posGain, invTotals, patrimonioCalc, patLiq, applyBuy,
   applySell, pacSuggest, snapUpsert, incomeTotals, maturityList, invCsvParse, invCsvExport, invPackParse, invPackExport, invPackSummary, invSectionEmpty } = api;
 // migrazione: backup vecchio senza inv -> sezione vuota, niente crash
 eq(invClean(undefined).pos, []); eq(invClean(null).pacAmt, 50000);
@@ -383,6 +383,34 @@ eq(invSectionEmpty(invClean(null)),true); eq(invSectionEmpty(pack.data),false);
 const pack2=invPackParse(JSON.stringify(invPackExport(pack.data,'2026-12-31T00:00:00Z')));
 eq(pack2.summary,pack.summary); eq(pack2.data.targets,{'MSCI World':83,'XEON':17});
 eq(invPackSummary(pack.data).houseTarget,5500000);
+// liquidita' patrimonio: default conti, manuale separata (niente doppio conteggio)
+eq(invClean(null).liqMode,'conti'); eq(invClean({}).liqManual,0);
+eq(invClean({liqMode:'manuale',liqManual:426000}).liqMode,'manuale');
+eq(invClean({liqMode:'boh',liqManual:'x'}).liqMode,'conti');
+// caso utente: conti inclusi con dentro il valore investimenti (saldo alto),
+// pacchetto con liquidita' manuale piccola -> totale NON doppio
+const contiAlti=8000000; // 80.000 euro nei conti inclusi (fixture finta)
+eq(patLiq({liqMode:'conti',liqManual:426000},contiAlti),contiAlti);
+eq(patLiq({liqMode:'manuale',liqManual:426000},contiAlti),426000);
+const patMan=patrimonioCalc(patLiq({liqMode:'manuale',liqManual:426000},contiAlti),[posA],prices,
+  [{name:'P',kind:'pensione',amount:100000}],'manuale');
+eq(patMan.liq,426000); eq(patMan.liqMode,'manuale');
+eq(patMan.total,426000+160000+100000);
+// pacchetto con liquidita' manuale: summary con totale risultante
+const packLiq=invPackParse(JSON.stringify({...packFixture,liqMode:'manuale',liqManual:426000}));
+eq(packLiq.error,undefined); eq(packLiq.summary.liqMode,'manuale'); eq(packLiq.summary.liq,426000);
+eq(packLiq.summary.total,426000+packLiq.summary.invValue+900000+100000);
+eq(pack.summary.liqMode,'conti'); eq(pack.summary.total,null); // senza campo: conti, totale dai conti
+eq(invPackParse(JSON.stringify({...packFixture,liqMode:'boh'})).error.includes('liqMode'),true);
+eq(invPackParse(JSON.stringify({...packFixture,liqManual:'abc'})).error.includes('liqManual'),true);
+// export/import conserva modalita' e importo manuale
+const packLiq2=invPackParse(JSON.stringify(invPackExport(packLiq.data,'')));
+eq(packLiq2.data.liqMode,'manuale'); eq(packLiq2.data.liqManual,426000);
+eq(packLiq2.summary.total,packLiq.summary.total);
+// snapshot: liq secondo modalita' (manuale, non somma conti)
+const snapMan={k:'2026-12',total:patMan.total,inv:patMan.inv,liq:patMan.liq,pens:patMan.pens,cred:0,debt:0,at:'2026-12-31'};
+eq(snapUpsert([],snapMan)[0].liq,426000);
+eq(html.includes('Liquidità (manuale)')&&html.includes('non si sommano due volte'),true);
 // nomi UI: niente "secchio", Fondo casa / Fondo lungo termine
 eq(/secchio/i.test(html),false);
 eq(html.includes('Fondo casa')&&html.includes('Fondo lungo termine'),true);
