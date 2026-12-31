@@ -15,10 +15,10 @@ const daysBetween=(a,b)=>(Date.UTC(+b.slice(0,4),+b.slice(5,7)-1,+b.slice(8,10))
 const rec = html.match(/function occ\(r,i\)\{[\s\S]*?\n\}\nfunction recDue[\s\S]*?\n\}\nfunction recNext[\s\S]*?\n\}/)[0];
 const api = new Function(pure + helpers + rec +
   ';return {parseNum,parseDate,parseCSV,parse1Money,effOf,accountsFrom,evalExpr,recDue,recNext,addMonths,monthsBetween,addDays,daysBetween,' +
-  'sumEU,sameDaysWindow,spendCompare,forecastCalc,heatDays,weekdayAvg,catDeltas,balanceSeries,tplClean,parseReleaseBuild,releaseNotes,' +
+  'sumEU,amtFitPx,sameDaysWindow,spendCompare,forecastCalc,heatDays,weekdayAvg,catDeltas,balanceSeries,tplClean,parseReleaseBuild,releaseNotes,' +
   'encryptBackup,decryptBackup,isEncBackup};')();
 const { addDays, daysBetween, parseNum, parseDate, parseCSV, parse1Money, effOf, accountsFrom, evalExpr, recDue, recNext,
-  sumEU, sameDaysWindow, spendCompare, forecastCalc, heatDays, weekdayAvg, catDeltas, balanceSeries, tplClean,
+  sumEU, amtFitPx, sameDaysWindow, spendCompare, forecastCalc, heatDays, weekdayAvg, catDeltas, balanceSeries, tplClean,
   parseReleaseBuild, releaseNotes, encryptBackup, decryptBackup, isEncBackup } = api;
 
 let n = 0;
@@ -245,5 +245,24 @@ eq(balanceSeries([{d:'2026-01-02',m:10000,t:'t',ac:'A',to:'B',c:''}],5000,['A','
   [{k:'2026-01-31',end:'2026-01-31'}])[0].v,5000);
 // forecast: ultimo giorno mese corto
 eq(forecastCalc({balance:0,spentSoFar:28000,earnedSoFar:0,daysElapsed:28,daysTotal:28,plannedIn:0,plannedOut:0}).rhythm,0);
+
+// amtFitPx: importi grandi mai tagliati (bug build 103: € fuori dalla card, chip con ellipsis)
+// card previsione Home: base 30, ref 8 -> saldo 5 cifre+centesimi (11 car.) ridotto, delta corto pieno
+eq(amtFitPx('+96,74 €',30,8),30);
+eq(amtFitPx('76.571,95 €',30,8),21.5);
+eq(amtFitPx('1.234.567,89 €',30,8),17);
+// chip hero: base 17.5, ref 8.8 -> entrate 4 cifre+centesimi ridotte, niente ellipsis
+eq(amtFitPx('550 €',17.5,7.9),17.5);
+eq(amtFitPx('3.809,39 €',17.5,7.9),13.5);
+// header saldo 6-7 cifre
+eq(amtFitPx('76.571,95 €',34,11.5),34);
+eq(amtFitPx('1.234.567,89 €',34,11.5),27.5);
+// hero e centro donut
+eq(amtFitPx('123.456,78 €',44,12),44);
+eq(amtFitPx('1.234.567,89 €',44,12),37.5);
+eq(amtFitPx('12.345,67 €',23,10.5),21.5);
+// mai sotto il minimo leggibile, monotona crescente con la lunghezza
+eq(amtFitPx('123.456.789,01 €',17.5,7.9),11);
+eq(amtFitPx('1.000,00 €',30,8) > amtFitPx('100.000,00 €',30,8),true);
 
 console.log(`OK: ${n} test passati`);
