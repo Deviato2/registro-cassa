@@ -362,6 +362,7 @@ input,select,textarea{border-radius:14px;background:var(--surface)}
 .nextrow .ico{--c:#888;width:40px;height:40px;border-radius:50%;background:var(--c);color:#fff;display:grid;place-items:center;flex:none}
 .nextrow .grow{flex:1;min-width:0}
 .nextrow .grow b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:550}
+.card .nextrow .grow b{white-space:normal;overflow:visible}
 .nextrow .grow span{font-size:13px;color:var(--ink2)}
 /* heatmap calendario */
 .heat{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
@@ -397,6 +398,147 @@ html.hide-amt .amt b,html.hide-amt .cv,html.hide-amt .bigv{filter:blur(8px);user
 .shake{animation:shake .42s}
 @media (min-width:700px){.app{max-width:640px}nav#nav{left:50%;right:auto;transform:translateX(-50%);width:min(640px,calc(100% - 24px))}}
 @media (prefers-reduced-motion:reduce){#view.anim>*{animation:none}.shake{animation:none}}
+
+/* ===== Redesign v3 2026-12-31: identità petrolio/lime/crema, ovunque ===== */
+:root{
+  --bg:#0a0e12; --hdr:#0d2b2e; --surface:#141b22; --surface2:#1d262f; --pill:#22303a;
+  --ink:#f5f1e6; --ink2:#9fb0ad; --line:#26343c; --hover:rgba(198,242,78,.08);
+  --neg:#ff7a90; --pos:#3fe0a5; --accent:#c6f24e; --onAccent:#16240a; --acc:#19c37d;
+  --teal:#0d2b2e; --teal2:#14524b; --lime:#c6f24e; --cream:#f5f1e6;
+  --radius:24px; --shadow:0 18px 40px rgba(0,0,0,.45); --shadow-sm:0 8px 22px rgba(0,0,0,.32);
+}
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]){
+    --bg:#f3efe3; --hdr:#0d2b2e; --surface:#fffdf6; --surface2:#ece5d2; --pill:#e2dbc4;
+    --ink:#12211d; --ink2:#5d6d66; --line:#ddd3ba; --hover:rgba(13,43,46,.06);
+    --neg:#d81b60; --pos:#07875a; --accent:#7fb800; --onAccent:#16240a; --acc:#0a9a63;
+    --shadow:0 18px 38px rgba(80,66,20,.18); --shadow-sm:0 8px 20px rgba(80,66,20,.12);
+  }
+}
+:root[data-theme="light"]{
+  --bg:#f3efe3; --hdr:#0d2b2e; --surface:#fffdf6; --surface2:#ece5d2; --pill:#e2dbc4;
+  --ink:#12211d; --ink2:#5d6d66; --line:#ddd3ba; --hover:rgba(13,43,46,.06);
+  --neg:#d81b60; --pos:#07875a; --accent:#7fb800; --onAccent:#16240a; --acc:#0a9a63;
+  --shadow:0 18px 38px rgba(80,66,20,.18); --shadow-sm:0 8px 20px rgba(80,66,20,.12);
+}
+body{background:
+  radial-gradient(640px 340px at 110% -80px,color-mix(in srgb,var(--lime) 16%,transparent),transparent 70%),
+  radial-gradient(560px 380px at -15% 30%,color-mix(in srgb,var(--teal2) 34%,transparent),transparent 72%),
+  var(--bg);background-attachment:fixed;letter-spacing:.002em}
+body::before{background:var(--teal)}
+/* header: fascia petrolio piena, sempre */
+.top{background:linear-gradient(135deg,#0a2427,#14524b 78%,#1a6a54);border-bottom:0;color:#f5f1e6;
+  border-radius:0 0 28px 28px;box-shadow:var(--shadow);padding-bottom:14px}
+.hrow{grid-template-columns:44px minmax(0,1fr) 44px 44px;gap:6px}
+.top .ib{flex:none;color:#cfe3da;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.14)}
+.top .ib:hover{background:rgba(255,255,255,.18);color:#fff}
+.hl{color:#b9d8c9;letter-spacing:.14em;font-size:11px;font-weight:600}
+.hv{color:#fff;font-size:34px;font-weight:650}
+.hv.big{color:var(--lime)}
+.pill{background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.22);color:#fff;box-shadow:none}
+.pill svg{color:var(--lime)}
+.top .psub{color:#b9d8c9}
+/* nav galleggiante scura, attivo lime */
+nav#nav{background:rgba(10,32,35,.94);border:1px solid rgba(198,242,78,.22);border-radius:28px}
+.nb{color:#9fb8ae}
+.nb svg{width:25px;height:25px}
+.nb[aria-current="page"]{background:var(--lime);color:#16240a;font-weight:700}
+.nb[aria-current="page"] svg{color:#16240a}
+.fab{background:linear-gradient(145deg,#d8ff6a,#9fe870);color:#16240a;border-radius:22px;
+  box-shadow:0 14px 30px rgba(120,200,60,.40)}
+/* card e righe */
+.card,.box,.wdd{border-radius:26px;border-color:color-mix(in srgb,var(--line) 82%,transparent)}
+.card h3,.box h2{font-size:16.5px;letter-spacing:-.01em}
+.bigv{font-size:30px;font-weight:650;letter-spacing:-.02em}
+.lrow{border-radius:20px;padding:15px 16px}
+.sec{color:color-mix(in srgb,var(--accent) 72%,var(--ink2));font-weight:700;letter-spacing:.12em}
+.sec2 h3{font-size:17px;letter-spacing:-.01em}
+.sec2 button{color:color-mix(in srgb,var(--accent) 80%,var(--ink))}
+/* hero home */
+.hero{background:linear-gradient(145deg,#0a2427,#14524b 55%,#1d7a4d);border-radius:30px;padding:22px 20px 18px;
+  border:1px solid rgba(198,242,78,.28)}
+.hero::before{content:"";position:absolute;left:-70px;bottom:-90px;width:210px;height:210px;border-radius:50%;
+  border:34px solid rgba(198,242,78,.13)}
+.hero .hv2{font-size:44px;font-weight:650}
+.hero .hchip{border-radius:18px;background:rgba(255,255,255,.12);backdrop-filter:blur(6px)}
+.hero .hchip b{font-size:17.5px}
+.hbar{height:9px;border-radius:6px;background:rgba(255,255,255,.18);overflow:hidden;margin-top:14px;position:relative;z-index:1}
+.hbar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--lime),#3fe0a5)}
+.hbarlab{display:flex;justify-content:space-between;font-size:12px;opacity:.88;margin-top:6px;position:relative;z-index:1}
+/* movimenti: ogni riga una card */
+.txs{background:transparent}
+.day{border-top:0;padding:20px 4px 8px}
+.dn{font-size:38px;font-weight:650;color:color-mix(in srgb,var(--accent) 78%,var(--ink))}
+.dm b{font-size:14px}
+.dt{font-size:21px;font-weight:650}
+.tx{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:12px 14px;margin-bottom:8px;
+  box-shadow:var(--shadow-sm);align-items:center}
+.tx .ico{width:50px;height:50px;border-radius:17px}
+.tx .t1{font-size:17.5px;font-weight:600}
+.tx .am{font-size:19.5px;font-weight:650}
+.searchbar input{border-radius:999px;padding:13px 18px;font-size:16px}
+/* categorie: squircle grandi */
+.cgrid{row-gap:18px}
+.cc{width:64px;height:64px;border-radius:22px}
+.cn{font-weight:600}
+.cv{font-weight:650}
+.donut{max-width:244px}
+.dcenter{background:color-mix(in srgb,var(--surface) 88%,transparent);border:1px solid var(--line);inset:19%}
+.dv{font-size:23px;font-weight:650}
+/* conti */
+.acard{border-radius:24px;padding:17px;border-left:6px solid var(--teal2)}
+.acard .ico{width:50px;height:50px;border-radius:17px;background:linear-gradient(145deg,var(--teal2),var(--teal));color:var(--lime)}
+.acard .an{font-size:19px;font-weight:650}
+.acard .ab{font-size:24px;font-weight:650}
+/* analisi */
+.bil b{font-size:34px;font-weight:650;letter-spacing:-.02em}
+.duo{gap:10px}
+.duo button{border-radius:22px;padding:15px 6px}
+.duo button b{font-size:25px;font-weight:650}
+.duo .u.sel{background:linear-gradient(145deg,#e91e63,#ad1457)}
+.duo .e.sel{background:linear-gradient(145deg,#12b76a,#07875a)}
+.tile{border-radius:18px;padding:13px 4px}
+.tile b{font-size:20px;font-weight:650}
+.rc>summary{padding:11px 2px}
+.rc .ico{border-radius:17px}
+.rc .rn{font-weight:600}
+.seg{border-radius:18px;padding:5px}
+.seg button{border-radius:14px;padding:11px 6px}
+.seg button[aria-pressed="true"]{background:var(--teal);color:var(--lime);font-weight:700}
+.chart{background:var(--surface);border:1px solid var(--line);border-radius:24px;padding:12px 8px 4px;box-shadow:var(--shadow-sm)}
+.card .chart,.box .chart{background:none;border:0;box-shadow:none;padding:0}
+/* fogli e form */
+.sbody{border-radius:32px 32px 0 0;background:var(--bg)}
+.shead h2{font-size:22px;font-weight:650;letter-spacing:-.01em}
+.shead::before{content:"";position:absolute;top:7px;left:50%;transform:translateX(-50%);width:44px;height:5px;
+  border-radius:3px;background:var(--line)}
+.shead{padding-top:20px}
+input,select,textarea{border-radius:16px;padding:12px 14px;background:var(--surface);border-color:var(--line)}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);outline:2px solid color-mix(in srgb,var(--accent) 45%,transparent)}
+.btn{border-radius:17px;min-height:48px;font-weight:600}
+.btn.pri{background:linear-gradient(145deg,#d8ff6a,#a8e063);color:#16240a}
+.sc{border-width:1.5px}
+.tpl{border-radius:22px;width:142px;padding:14px}
+.tpl .ti{width:44px;height:44px;border-radius:15px}
+.nextrow .ico{border-radius:14px}
+.heat .hc{border-radius:11px}
+.mgrid button{border-radius:16px;padding:16px 0}
+.mgrid button[aria-pressed="true"]{background:var(--teal);color:var(--lime)}
+.ychip[aria-pressed="true"]{background:var(--teal);color:var(--lime);border-color:var(--teal)}
+/* tastierino inserimento */
+.panels{border-radius:24px;margin:8px 14px 0}
+.panel{min-height:104px}
+.panel b{font-size:32px;font-weight:650}
+.amt b{font-size:54px;font-weight:650;letter-spacing:-.02em}
+.key{min-height:60px;border-radius:19px;background:var(--surface);box-shadow:var(--shadow-sm);font-weight:500}
+.noteip{border-radius:18px;background:var(--surface)}
+.empty{border-radius:24px;padding:42px 14px;font-size:15.5px}
+.note{border-radius:20px}
+.updb{border-radius:24px}
+#toast{border-radius:16px;padding:13px 18px;font-weight:600}
+#tip{border-radius:12px}
+.tbl td{padding-top:11px;padding-bottom:11px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 
 <div class="top"><div class="app" id="hdr"></div></div>
@@ -588,6 +730,29 @@ function sumEU(list){
   for(const x of list){if(x.t==='e')e+=x.m;else if(x.t==='u')u+=x.m}
   return {e,u,net:e-u};
 }
+/* Finestra "stessi giorni" del periodo precedente, MAI oltre la sua fine:
+   il 31 dicembre il confronto è con novembre intero (30 giorni), non
+   1 nov-1 dic (che conterebbe il 1° dicembre nel mese scorso). */
+function sameDaysWindow(prevFrom,prevTo,daysElapsed,addDaysFn,daysBetweenFn){
+  const prevLen=daysBetweenFn(prevFrom,prevTo)+1;
+  const days=Math.max(1,Math.min(daysElapsed|0||1,prevLen));
+  return {from:prevFrom,to:addDaysFn(prevFrom,days-1),days,prevLen};
+}
+/* Confronto spese mese corrente (fino a oggi) vs stesso tratto del mese
+   prima, solo conti inclusi se incNames è dato. Ritorna centesimi. */
+function spendCompare(tx,curFrom,today,prevFrom,prevTo,addDaysFn,daysBetweenFn,incNames){
+  const inc=incNames?new Set(incNames):null;
+  const elapsed=Math.max(1,daysBetweenFn(curFrom,today)+1);
+  const win=sameDaysWindow(prevFrom,prevTo,elapsed,addDaysFn,daysBetweenFn);
+  let cur=0,prev=0;
+  for(const x of tx){
+    if(x.t!=='u') continue;
+    if(inc&&!inc.has(x.ac)) continue;
+    if(x.d>=curFrom&&x.d<=today) cur+=x.m;
+    else if(x.d>=win.from&&x.d<=win.to) prev+=x.m;
+  }
+  return {cur,prev,delta:cur-prev,elapsed,win};
+}
 /* Previsione fine periodo: saldo attuale + entrate pianificate (movimenti
    futuri e ricorrenze non ancora create) - spese pianificate - spese
    "di ritmo" (media giornaliera finora x giorni rimasti). */
@@ -604,22 +769,23 @@ function forecastCalc(o){
     projBalance:(o.balance||0)+plannedIn-plannedOut-rhythm};
 }
 /* Spese per giorno del mese (per il calendario-heatmap): array 1..days */
-function heatDays(tx,y,m,days){
+function heatDays(tx,y,m,days,capDate){
   const out=new Array(days).fill(0),pre=y+'-'+pad(m)+'-';
   for(const x of tx){
     if(x.t!=='u'||!x.d.startsWith(pre)) continue;
+    if(capDate&&x.d>capDate) continue;   /* pianificate future fuori */
     const d=+x.d.slice(8,10); if(d>=1&&d<=days) out[d-1]+=x.m;
   }
   return out;
 }
 /* Media per giorno della settimana (0=lunedì) in un intervallo */
-function weekdayAvg(tx,from,to,dowFn,daysBetweenFn,addDaysFn){
+function weekdayAvg(tx,from,to,dowFn,daysBetweenFn,addDaysFn,type){
   const nDays=Math.max(1,daysBetweenFn(from,to)+1);
   const tot=Array(7).fill(0),cnt=Array(7).fill(0);
   const s0=dowFn(from),q=Math.floor(nDays/7),r7=nDays%7;
   for(let i=0;i<7;i++) cnt[i]=q+(((i-s0+7)%7)<r7?1:0);
   let any=false;
-  for(const x of tx){if(x.d>=from&&x.d<=to){tot[dowFn(x.d)]+=x.m;any=true}}
+  for(const x of tx){if(x.t===(type||'u')&&x.d>=from&&x.d<=to){tot[dowFn(x.d)]+=x.m;any=true}}
   const avg=tot.map((v,i)=>cnt[i]?v/cnt[i]:0);
   return {tot,cnt,avg,any,top:avg.indexOf(Math.max(...avg))};
 }
@@ -1037,7 +1203,7 @@ function donut(cats,sums,total){
   return `<svg viewBox="0 0 200 200" aria-hidden="true">${g}</svg>`;
 }
 function vCat(v){
-  const t=S.ctype,cats=S.meta.cats[t],sums=totals(perTx()),own=sums[t],tot=t==='u'?sums.tu:sums.te,oth=t==='u'?sums.te:sums.tu;
+  const t=S.ctype,cats=S.meta.cats[t],_r=perRange(),_list=(_r.from<=TODAY&&TODAY<=_r.to)?perTx().filter(x=>x.d<=TODAY):perTx(),sums=totals(_list),own=sums[t],tot=t==='u'?sums.tu:sums.te,oth=t==='u'?sums.te:sums.tu;
   const place=i=>i<4?[1,i+1]:i===4?[2,1]:i===5?[2,4]:i===6?[3,1]:i===7?[3,4]:[4+Math.floor((i-8)/4),(i-8)%4+1];
   const items=cats.map(c=>({c,add:false})).concat([{add:true}]);
   const cells=items.map((it,i)=>{
@@ -1140,10 +1306,12 @@ function segHtml(){
 }
 function cmpPreset(k){
   const cur=perOf(TODAY),pm=addMonths(cur.y+'-'+pad(cur.m),-1);
-  const B={from:perRange({k:'m',...cur}).from,to:perRange({k:'m',...cur}).to};
-  if(k==='anno') return {a:perRange({k:'m',y:cur.y-1,m:cur.m}),b:B};
+  const br=perRange({k:'m',...cur}),B={from:br.from,to:TODAY};
+  const elapsed=daysBetween(br.from,TODAY)+1;
+  const capped=r=>{const w=sameDaysWindow(r.from,r.to,elapsed,addDays,daysBetween);return {from:w.from,to:w.to}};
+  if(k==='anno') return {a:capped(perRange({k:'m',y:cur.y-1,m:cur.m})),b:B};
   if(k==='tri') return {a:{from:addDays(TODAY,-179),to:addDays(TODAY,-90)},b:{from:addDays(TODAY,-89),to:TODAY}};
-  return {a:perRange({k:'m',y:+pm.slice(0,4),m:+pm.slice(5,7)}),b:B};
+  return {a:capped(perRange({k:'m',y:+pm.slice(0,4),m:+pm.slice(5,7)})),b:B};
 }
 const cmpDays=r=>Math.max(1,daysBetween(r.from,r.to<TODAY?r.to:TODAY)+1);
 function vCmp(v){
@@ -1155,13 +1323,13 @@ function vCmp(v){
   <div class="grid2"><label class="f"><span style="color:${col[0]}">● Periodo A · da</span><input type="date" id="ca1" value="${A.from}"></label><label class="f"><span style="color:${col[0]}">● Periodo A · a</span><input type="date" id="ca2" value="${A.to}"></label></div>
   <div class="grid2"><label class="f"><span style="color:${col[1]}">● Periodo B · da</span><input type="date" id="cb1" value="${B.from}"></label><label class="f"><span style="color:${col[1]}">● Periodo B · a</span><input type="date" id="cb2" value="${B.to}"></label></div>`;
   if(!ok){v.innerHTML=h+'<p class="empty">In ogni periodo la data iniziale deve precedere quella finale.</p>';return}
-  const la=S.tx.filter(x=>x.d>=A.from&&x.d<=A.to),lb=S.tx.filter(x=>x.d>=B.from&&x.d<=B.to),sa=totals(la),sb=totals(lb),da=cmpDays(A),db=cmpDays(B);
+  const la=S.tx.filter(x=>x.d>=A.from&&x.d<=A.to&&x.d<=TODAY),lb=S.tx.filter(x=>x.d>=B.from&&x.d<=B.to&&x.d<=TODAY),sa=totals(la),sb=totals(lb),da=cmpDays(A),db=cmpDays(B);
   const dl=(a,b,good)=>{const d=b-a,p=a?d/a:null;const c=d===0?'':((d>0)===good?'pos':'neg');return `<span class="num ${c}">${d>0?'+':d<0?'−':''}${fe0(Math.abs(d))}${p==null?'':`<small>${dpct(p)}</small>`}</span>`};
   const row=(l,a,b,good)=>`<tr><td>${l}</td><td class="r num">${fe0(a)}</td><td class="r num">${fe0(b)}</td><td class="r">${dl(a,b,good)}</td></tr>`;
   h+=`<div class="cmpleg"><span><i style="background:${col[0]}"></i>A: ${lab(A)} (${daysBetween(A.from,A.to)+1} gg)</span><span><i style="background:${col[1]}"></i>B: ${lab(B)} (${daysBetween(B.from,B.to)+1} gg)</span></div>
   <div class="scroll"><table class="tbl"><thead><tr><th></th><th class="r">A</th><th class="r">B</th><th class="r">B − A</th></tr></thead><tbody>
   ${row('Spese',sa.tu,sb.tu,false)}${row('Entrate',sa.te,sb.te,true)}${row('Bilancio',sa.te-sa.tu,sb.te-sb.tu,true)}${row('Spesa al giorno',Math.round(sa.tu/da),Math.round(sb.tu/db),false)}
-  </tbody></table></div><p class="small" style="margin:6px 0 14px">Un periodo non ancora concluso è contato fino a oggi per le medie.</p>
+  </tbody></table></div><p class="small" style="margin:6px 0 14px">Totali e medie sono contati fino a oggi: i movimenti pianificati futuri sono esclusi. I preset confrontano lo stesso numero di giorni.</p>
   <div class="seg" style="margin-bottom:12px"><button data-act="cmpt" data-v="u" aria-pressed="${t==='u'}">Spese</button><button data-act="cmpt" data-v="e" aria-pressed="${t==='e'}">Entrate</button></div>`;
   const names=[...new Set([...Object.keys(sa[t]),...Object.keys(sb[t])])];
   const rows=names.map(n=>({n,a:sa[t][n]||0,b:sb[t][n]||0})).sort((x,y)=>Math.abs(y.b-y.a)-Math.abs(x.b-x.a));
@@ -1176,7 +1344,10 @@ function vCmp(v){
 function vSum(v){
   if(S.sview==='yy') return vYoY(v);
   if(S.sview==='cmp') return vCmp(v);
-  const list=perTx(),sums=totals(list),r=perRange(),t=S.rtype,cats=S.meta.cats[t];
+  const listAll=perTx(),r=perRange(),t=S.rtype,cats=S.meta.cats[t];
+  const ongoing0=r.from<=TODAY&&TODAY<=r.to;
+  const list=ongoing0?listAll.filter(x=>x.d<=TODAY):listAll;
+  const sums=totals(list);
   const net=sums.te-sums.tu,own=sums[t],tot=t==='u'?sums.tu:sums.te;
   const mine=list.filter(x=>x.t===t);
   let firstD=TODAY,lastD=TODAY;
@@ -1233,7 +1404,7 @@ function vSum(v){
     const max1=Math.max(...cats.map(k=>own[k.name]||0));
     return {c,a,subs,w:a/max1*100,p:a/tot*100};
   }).filter(Boolean).sort((a,b)=>b.a-a.a);
-  v.innerHTML=segHtml()+`
+  v.innerHTML=segHtml()+(ongoing0?'<p class="small" style="text-align:center;margin:0 0 8px">Periodo in corso: totali fino a oggi, movimenti pianificati futuri esclusi. Tutti i conti.</p>':'')+`
   <div class="bil"><span>Bilancio</span><b class="num ${net>=0?'pos':'neg'}">${net<0?'−':''}${fmtE(Math.abs(net))}</b></div>
   <div class="duo"><button class="u${t==='u'?' sel':''}" data-act="rtype" data-v="u"><span>Spese</span><b class="num">${fmtE(sums.tu)}</b></button><button class="e${t==='e'?' sel':''}" data-act="rtype" data-v="e"><span>Entrate</span><b class="num">${fmtE(sums.te)}</b></button></div>
   <div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${t==='u'?'Spese':'Entrate'} nel periodo">${g}</svg></div>
@@ -1271,7 +1442,7 @@ function vYoY(v){
   if(!Y.years.length||Y.years.some(y=>!ys.includes(y))) Y.years=ys.slice(-2);
   const sel=[...Y.years].sort((a,b)=>a-b),ay=NOW.getFullYear(),am=NOW.getMonth()+1,latest=sel[sel.length-1];
   const partial=latest===ay&&am<12,cut=(Y.ytd&&partial)?am:12,meas=Y.measure;
-  const monthsOf=(y,c)=>{const a=Array.from({length:12},()=>({e:0,u:0}));for(const x of S.tx){if(x.t==='t'||+x.d.slice(0,4)!==y)continue;const m=+x.d.slice(5,7);if(m>c)continue;a[m-1][x.t]+=x.m}return a};
+  const monthsOf=(y,c)=>{const a=Array.from({length:12},()=>({e:0,u:0}));for(const x of S.tx){if(x.t==='t'||x.d>TODAY||+x.d.slice(0,4)!==y)continue;const m=+x.d.slice(5,7);if(m>c)continue;a[m-1][x.t]+=x.m}return a};
   const val=o=>meas==='e'?o.e:meas==='u'?o.u:o.e-o.u;
   const series=sel.map(y=>({y,color:yyColor(y)}));
   const data=sel.map(y=>monthsOf(y,12).map((o,i)=>(y===ay&&i+1>am)?null:val(o)));
@@ -1282,7 +1453,7 @@ function vYoY(v){
   let cmp='';
   if(sel.length>=2){
     const A=sel[sel.length-2],B=latest,type=meas==='e'?'e':'u',goodUp=type==='e';
-    const ct=y=>{const m=new Map();for(const x of S.tx){if(x.t!==type||+x.d.slice(0,4)!==y||+x.d.slice(5,7)>cut)continue;const k=Y.lvl==='s'?x.c+' › '+(x.s||'senza sottocategoria'):x.c;m.set(k,(m.get(k)||0)+x.m)}return m};
+    const ct=y=>{const m=new Map();for(const x of S.tx){if(x.t!==type||x.d>TODAY||+x.d.slice(0,4)!==y||+x.d.slice(5,7)>cut)continue;const k=Y.lvl==='s'?x.c+' › '+(x.s||'senza sottocategoria'):x.c;m.set(k,(m.get(k)||0)+x.m)}return m};
     const ma=ct(A),mb=ct(B);
     const rows=[...new Set([...ma.keys(),...mb.keys()])].map(k=>({k,a:ma.get(k)||0,b:mb.get(k)||0,d:(mb.get(k)||0)-(ma.get(k)||0)}));
     const up=rows.filter(r=>r.d>0).sort((x,y)=>y.d-x.d).slice(0,8),dn=rows.filter(r=>r.d<0).sort((x,y)=>x.d-y.d).slice(0,5);
@@ -1909,7 +2080,7 @@ function ctSeries(t,name,R){
   const cur=perOf(TODAY),end=cur.y+'-'+pad(cur.m),sums=new Map();
   let first=end;
   for(const x of S.tx){
-    if(x.t!==t||x.c!==name) continue;
+    if(x.t!==t||x.c!==name||x.d>TODAY) continue;
     const q=perOf(x.d),k=q.y+'-'+pad(q.m);
     if(k>end) continue;
     if(k<first) first=k;
@@ -1970,7 +2141,7 @@ function taxData(y){
   const sel=taxCats(),res=[];
   for(const n of sel){
     const c=catOf('u',n); if(!c) continue;
-    const list=S.tx.filter(x=>x.t==='u'&&x.c===n&&x.d.startsWith(String(y))).sort(cmpTx);
+    const list=S.tx.filter(x=>x.t==='u'&&x.c===n&&x.d<=TODAY&&x.d.startsWith(String(y))).sort(cmpTx);
     res.push({c,list,tot:list.reduce((t,x)=>t+x.m,0)});
   }
   return res;
@@ -2232,15 +2403,17 @@ async function applyImport(mode){
 /* ---------- dashboard, previsione, modelli rapidi ---------- */
 const curPer=()=>perOf(TODAY);
 const monthRangeOf=(y,m)=>perRange({k:'m',y,m});
-function plannedBetween(fromExcl,toIncl){
+function plannedBetween(fromExcl,toIncl,incSet){
   /* movimenti futuri già registrati + ricorrenze non ancora create */
   let pin=0,pout=0;const items=[];
   for(const x of S.tx){
     if(x.d<=fromExcl||x.d>toIncl) continue;
+    if(incSet&&!incSet.has(x.ac)) continue;
     if(x.t==='e'){pin+=x.m;items.push({d:x.d,t:'e',m:x.m,title:txTitle(x),ac:x.ac,cat:x.c})}
     else if(x.t==='u'){pout+=x.m;items.push({d:x.d,t:'u',m:x.m,title:txTitle(x),ac:x.ac,cat:x.c})}
   }
   for(const r of (S.meta.rec||[])){
+    if(incSet&&!incSet.has(r.ac)) continue;
     for(let i=0;i<3000;i++){
       const d=occ(r,i);
       if(d>toIncl||(r.end&&d>r.end)) break;
@@ -2256,14 +2429,15 @@ function monthForecast(){
   const cur=curPer(),r=monthRangeOf(cur.y,cur.m);
   const b=balances(),inc=S.meta.accounts.filter(a=>a.inc);
   const balance=inc.reduce((t,a)=>t+(b[a.name]||0),0);
-  const soFar=S.tx.filter(x=>x.d>=r.from&&x.d<=TODAY);
+  const incSet=new Set(inc.map(a=>a.name));
+  const soFar=S.tx.filter(x=>x.d>=r.from&&x.d<=TODAY&&incSet.has(x.ac));
   const sm=sumEU(soFar);
-  const planned=plannedBetween(TODAY,r.to);
+  const planned=plannedBetween(TODAY,r.to,incSet);
   const daysTotal=daysBetween(r.from,r.to)+1;
   const daysElapsed=Math.min(daysTotal,Math.max(1,daysBetween(r.from,TODAY)+1));
   const fc=forecastCalc({balance,spentSoFar:sm.u,earnedSoFar:sm.e,daysElapsed,daysTotal,
     plannedIn:planned.pin,plannedOut:planned.pout});
-  return {cur,r,balance,sm,planned,fc,daysTotal,daysElapsed};
+  return {cur,r,balance,sm,planned,fc,daysTotal,daysElapsed,incNames:[...incSet]};
 }
 function tplCard(t){
   const c=catOf(t.t,t.c)||{color:'#6b6e80',icon:'tag'};
@@ -2276,19 +2450,25 @@ function vHome(v){
   const F=monthForecast(),cur=F.cur;
   const pm=addMonths(cur.y+'-'+pad(cur.m),-1);
   const pr=monthRangeOf(+pm.slice(0,4),+pm.slice(5,7));
-  const prevSame=S.tx.filter(x=>x.d>=pr.from&&x.d<=addDays(pr.from,F.daysElapsed-1));
-  const ps=sumEU(prevSame);
-  const dSpend=F.sm.u-ps.u;
-  const saved=F.sm.net;
   const monthName=MESI_L[cur.m-1];
+  const cmp=spendCompare(S.tx,F.r.from,TODAY,pr.from,pr.to,addDays,daysBetween,F.incNames);
+  const ps={u:cmp.prev};
+  const dSpend=cmp.delta;
+  const prevName=MESI_L[+pm.slice(5,7)-1][0].toUpperCase()+MESI_L[+pm.slice(5,7)-1].slice(1);
+  const curName=monthName[0].toUpperCase()+monthName.slice(1);
+  const cmpNote=cmp.win.days<cmp.elapsed
+    ? `${curName} finora (${cmp.elapsed} giorni): ${fmtE(cmp.cur)}. ${prevName} intero (${cmp.win.prevLen} giorni): ${fmtE(cmp.prev)}.`
+    : `Nei primi ${cmp.elapsed} giorni di entrambi i mesi: ${fmtE(cmp.cur)} contro ${fmtE(cmp.prev)}.`;
+  const saved=F.sm.net;
   const next=F.planned.items.slice(0,5);
   const recent=S.tx.filter(x=>x.d<=TODAY).slice().sort((a,b)=>a.d<b.d?1:a.d>b.d?-1:b._i-a._i).slice(0,5);
   const tpl=S.meta.tpl||[];
   v.innerHTML=`
   <section class="hero">
-    <div class="hl2">Saldo totale · ${monthName} ${cur.y}</div>
+    <div class="hl2">Saldo conti inclusi · ${monthName} ${cur.y}</div>
     <div class="hv2 num">${fmtE(F.balance)}</div>
     <div class="hs">${saved>=0?'Hai messo da parte':'Sei sotto di'} <b class="num">${fmtE(Math.abs(saved))}</b> questo mese</div>
+    ${F.sm.e>0?`<div class="hbar"><i style="width:${Math.min(100,Math.round(F.sm.u/F.sm.e*100))}%"></i></div><div class="hbarlab"><span>Spese sul reddito del mese</span><span class="num">${Math.round(F.sm.u/F.sm.e*100)}%</span></div>`:''}
     <div class="hrow2">
       <div class="hchip"><span>Entrate</span><b class="num">${fmtE(F.sm.e)}</b></div>
       <div class="hchip"><span>Spese</span><b class="num">${fmtE(F.sm.u)}</b></div>
@@ -2298,7 +2478,7 @@ function vHome(v){
   <div class="grid2c">
     <section class="card"><h3>Spese vs mese scorso</h3>
       <div class="bigv num ${dSpend>0?'neg':'pos'}">${dSpend>0?'+':dSpend<0?'−':''}${fmtE(Math.abs(dSpend))}</div>
-      <p class="small" style="margin:4px 0 0">Nei primi ${F.daysElapsed} giorni: ${fmtE(F.sm.u)} contro ${fmtE(ps.u)}.</p></section>
+      <p class="small" style="margin:4px 0 0">${cmpNote}</p></section>
     <section class="card"><h3>Previsione fine mese</h3>
       <div class="bigv num ${F.fc.projBalance<0?'neg':''}">${fmtE(F.fc.projBalance)}</div>
       <p class="small" style="margin:4px 0 0">Saldo previsto il ${+F.r.to.slice(8)} ${MESI[+F.r.to.slice(5,7)-1]}. <button data-act="fcinfo" style="color:var(--accent);font-weight:600">Come è calcolata</button></p></section>
@@ -2334,7 +2514,7 @@ function sForecast(){
   ${row('Spese previste nel mese',fmtE(fc.projSpend),'neg')}
   ${row('Risparmio previsto',(fc.projNet<0?'−':'')+fmtE(Math.abs(fc.projNet)),fc.projNet<0?'neg':'pos')}
   </section>
-  <p class="small">Il ritmo è la media delle spese dei primi ${F.daysElapsed} giorni del mese. Le spese pianificate non vengono contate due volte: sono fuori dalla media futura perché già elencate sopra. Se fai una spesa grossa una tantum, la previsione si corregge da sola nei giorni dopo.</p>`);
+  <p class="small">Il ritmo è la media delle spese dei primi ${F.daysElapsed} giorni del mese. Attenzione: il ritmo è una media di tutto il mese, quindi include anche l'effetto delle spese ricorrenti già passate; se una grossa ricorrenza è anche tra le pianificate, la stima può essere prudente (saldo previsto più basso del reale). Se fai una spesa grossa una tantum, la previsione si corregge da sola nei giorni dopo.</p>`);
 }
 /* modelli rapidi: gestione */
 function sTpls(){
@@ -2392,8 +2572,11 @@ function balTrendHtml(){
     const r=perRange(),n=daysBetween(r.from,r.to)+1;
     for(let i=0;i<n;i++){const d=addDays(r.from,i);if(d>TODAY)break;buckets.push({k:d,end:d})}
   }else{
-    const months=allMonths();if(!months.length)return '';
-    buckets=months.map(k=>({k,end:k+'-31'}));
+    let months=allMonths().filter(k=>k<=TODAY.slice(0,7));
+    if(S.per.k==='y')months=months.filter(k=>k.startsWith(S.per.y+'-'));
+    if(S.per.k==='c')months=months.filter(k=>k>=perRange().from.slice(0,7)&&k<=perRange().to.slice(0,7));
+    if(!months.length)return '';
+    buckets=months.map(k=>{const e=k+'-'+pad(daysIn(+k.slice(0,4),+k.slice(5,7)));return {k,end:e>TODAY?TODAY:e}});
     if(buckets.length>36)buckets=buckets.slice(-36);
   }
   if(buckets.length<2)return '';
@@ -2416,13 +2599,13 @@ function balTrendHtml(){
   const d=pts[pts.length-1].v-pts[0].v;
   return `<section class="card"><h3>Andamento del saldo <span class="small num ${d>=0?'pos':'neg'}">${d>=0?'+':'−'}${fmtE(Math.abs(d))}</span></h3>
   <div class="chart" style="margin:0"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Andamento del saldo">${g}</svg></div>
-  <p class="small" style="margin:2px 0 0">Conti inclusi nel totale. Tocca la linea per i valori.</p></section>`;
+  <p class="small" style="margin:2px 0 0">Conti inclusi nel totale, variazione dal primo punto mostrato (${pts[0].k.length===10?longDate(pts[0].k):MESI_L[+pts[0].k.slice(5,7)-1]+' '+pts[0].k.slice(0,4)}). Tocca la linea per i valori.</p></section>`;
 }
 function heatHtml(){
   if(S.per.k!=='m')return '';
   const y=S.per.y,m=S.per.m,r=perRange();
   const calDays=daysIn(y,m);
-  const amounts=heatDays(S.tx,y,m,calDays);
+  const amounts=heatDays(S.tx,y,m,calDays,TODAY);
   const mx=Math.max(1,...amounts);
   const firstDow=dow(y+'-'+pad(m)+'-01');
   let cells=['Lun','Mar','Mer','Gio','Ven','Sab','Dom'].map(d=>`<span class="hd">${d}</span>`).join('');
@@ -2434,20 +2617,25 @@ function heatHtml(){
     const bg=a?`background:color-mix(in srgb,var(--neg) ${alpha}%,var(--surface2));color:${alpha>62?'#fff':'var(--ink)'}`:'';
     cells+=`<span class="hc${date===TODAY?' today':''}${date>TODAY||!inPer?' fut':''}" style="${bg}" data-tip="${esc(longDate(date)+'|'+(a?'Spese '+fmtE(a):'Nessuna spesa'))}">${d}</span>`;
   }
-  const tot=amounts.reduce((a,b)=>a+b,0);
+  const tot=amounts.reduce((a,b,i)=>{const date=y+'-'+pad(m)+'-'+pad(i+1);return date>=r.from&&date<=r.to?a+b:a},0);
   return `<section class="card"><h3>Calendario delle spese <span class="small num">${fmtE(tot)}</span></h3>
   <div class="heat">${cells}</div>
-  <p class="small" style="margin:8px 0 0">Più il giorno è rosso, più hai speso. Tocca un giorno per l’importo.</p></section>`;
+  <p class="small" style="margin:8px 0 0">Spese di ${MESI_L[m-1]} ${y} fino a oggi, pianificate future escluse${mst()>1?' (il totale è del periodo scelto, il calendario è del mese civile)':''}. Più il giorno è rosso, più hai speso.</p></section>`;
 }
 function catDeltaHtml(){
   if(S.per.k!=='m')return '';
-  const r=perRange(),len=daysBetween(r.from,r.to)+1;
-  const prevTo=addDays(r.from,-1),prevFrom=addDays(prevTo,-(len-1));
-  const cur=totals(perTx()),prev=totals(S.tx.filter(x=>x.d>=prevFrom&&x.d<=prevTo));
+  const r=perRange();
+  const pm=addMonths(S.per.y+'-'+pad(S.per.m),-1),pr=monthRangeOf(+pm.slice(0,4),+pm.slice(5,7));
+  const ongoing=r.from<=TODAY&&TODAY<=r.to;
+  const curTo=ongoing?TODAY:r.to;
+  const win=ongoing?sameDaysWindow(pr.from,pr.to,daysBetween(r.from,TODAY)+1,addDays,daysBetween)
+                   :{from:pr.from,to:pr.to,days:daysBetween(pr.from,pr.to)+1};
+  const cur=totals(S.tx.filter(x=>x.d>=r.from&&x.d<=curTo));
+  const prev=totals(S.tx.filter(x=>x.d>=win.from&&x.d<=win.to));
   const t=S.rtype;
   const rows=catDeltas(cur[t],prev[t]).slice(0,6);
   if(!rows.length)return '';
-  return `<section class="card"><h3>${t==='u'?'Spese':'Entrate'}: cosa cambia <span class="small">vs periodo prima</span></h3>
+  return `<section class="card"><h3>${t==='u'?'Spese':'Entrate'}: cosa cambia <span class="small">${dShort(win.from)}–${dShort(win.to)} → ${dShort(r.from)}–${dShort(curTo)}</span></h3>
   ${rows.map(x=>{const c=catOf(t,x.n)||{color:'#6b6e80',icon:'tag'};
     const good=t==='e'?x.d>0:x.d<0;
     return `<div class="nextrow"><span class="ico" style="--c:${c.color};color:${onColor(c.color)}">${ic(c.icon,20)}</span>

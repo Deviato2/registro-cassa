@@ -10,14 +10,15 @@ const pure = html.split('//#PURE-START')[1].split('//#PURE-END')[0];
 const helpers = `
 const addDays=(d,n)=>{const x=new Date(Date.UTC(+d.slice(0,4),+d.slice(5,7)-1,+d.slice(8,10)+n));return x.getUTCFullYear()+'-'+pad(x.getUTCMonth()+1)+'-'+pad(x.getUTCDate())};
 const daysIn=(y,m)=>new Date(y,m,0).getDate();
+const daysBetween=(a,b)=>(Date.UTC(+b.slice(0,4),+b.slice(5,7)-1,+b.slice(8,10))-Date.UTC(+a.slice(0,4),+a.slice(5,7)-1,+a.slice(8,10)))/864e5;
 `;
 const rec = html.match(/function occ\(r,i\)\{[\s\S]*?\n\}\nfunction recDue[\s\S]*?\n\}\nfunction recNext[\s\S]*?\n\}/)[0];
 const api = new Function(pure + helpers + rec +
-  ';return {parseNum,parseDate,parseCSV,parse1Money,effOf,accountsFrom,evalExpr,recDue,recNext,addMonths,monthsBetween,' +
-  'sumEU,forecastCalc,heatDays,weekdayAvg,catDeltas,balanceSeries,tplClean,parseReleaseBuild,releaseNotes,' +
+  ';return {parseNum,parseDate,parseCSV,parse1Money,effOf,accountsFrom,evalExpr,recDue,recNext,addMonths,monthsBetween,addDays,daysBetween,' +
+  'sumEU,sameDaysWindow,spendCompare,forecastCalc,heatDays,weekdayAvg,catDeltas,balanceSeries,tplClean,parseReleaseBuild,releaseNotes,' +
   'encryptBackup,decryptBackup,isEncBackup};')();
-const { parseNum, parseDate, parseCSV, parse1Money, effOf, accountsFrom, evalExpr, recDue, recNext,
-  sumEU, forecastCalc, heatDays, weekdayAvg, catDeltas, balanceSeries, tplClean,
+const { addDays, daysBetween, parseNum, parseDate, parseCSV, parse1Money, effOf, accountsFrom, evalExpr, recDue, recNext,
+  sumEU, sameDaysWindow, spendCompare, forecastCalc, heatDays, weekdayAvg, catDeltas, balanceSeries, tplClean,
   parseReleaseBuild, releaseNotes, encryptBackup, decryptBackup, isEncBackup } = api;
 
 let n = 0;
@@ -197,5 +198,52 @@ const withTpl = normApi.normMeta({ ...oldMeta, tpl:[
 eq(withTpl.tpl.length, 1); eq(withTpl.tpl[0].name, 'Caffè');
 // lock senza hash non deve mai chiudere fuori
 eq(normApi.normMeta({ ...oldMeta, priv:{ lock:true, pinHash:'', pinSalt:'' } }).priv.lock, false);
+
+// --- REGRESSIONE bug utente 2026-12-31: confronto mese scorso ---
+// Novembre spesi 1500, dicembre spesi 1600 con spesa grossa il 1° dic.
+// Al 31 dic deve dare +100 (speso di più), NON un valore negativo:
+// la finestra del mese scorso è cappata al 30 nov.
+const regTx = [
+  { d:'2026-11-05', m:100000, t:'u', ac:'Banca', c:'Casa', s:'', n:'', to:'' },
+  { d:'2026-11-20', m:50000,  t:'u', ac:'Banca', c:'Alimentari', s:'', n:'', to:'' },
+  { d:'2026-12-01', m:80000,  t:'u', ac:'Banca', c:'Casa', s:'', n:'', to:'' },
+  { d:'2026-12-15', m:80000,  t:'u', ac:'Banca', c:'Alimentari', s:'', n:'', to:'' },
+  { d:'2026-12-10', m:99900,  t:'e', ac:'Banca', c:'Stipendio', s:'', n:'', to:'' },
+  { d:'2026-12-20', m:77700,  t:'u', ac:'Escluso', c:'Casa', s:'', n:'', to:'' },
+];
+const cmpReg = spendCompare(regTx, '2026-12-01', '2026-12-31', '2026-11-01', '2026-11-30', addDays, daysBetween, ['Banca']);
+eq(cmpReg.cur, 160000); eq(cmpReg.prev, 150000); eq(cmpReg.delta, 10000);
+eq(cmpReg.win, { from:'2026-11-01', to:'2026-11-30', days:30, prevLen:30 });
+eq(cmpReg.elapsed, 31);
+// senza filtro conti il conto escluso entra (comportamento dichiarato)
+eq(spendCompare(regTx,'2026-12-01','2026-12-31','2026-11-01','2026-11-30',addDays,daysBetween,null).cur, 237700);
+// mese corrente più corto: 28 feb vs gennaio, finestra 1-28 gen
+eq(sameDaysWindow('2026-01-01','2026-01-31',28,addDays,daysBetween),
+   { from:'2026-01-01', to:'2026-01-28', days:28, prevLen:31 });
+// febbraio bisestile: 29 feb 2024, mese prima gennaio 31 giorni
+const febTx=[{d:'2024-01-30',m:1000,t:'u',ac:'B',c:'X'},{d:'2024-02-29',m:2000,t:'u',ac:'B',c:'X'}];
+const cmpFeb=spendCompare(febTx,'2024-02-01','2024-02-29','2024-01-01','2024-01-31',addDays,daysBetween,null);
+eq(cmpFeb.cur,2000); eq(cmpFeb.prev,0); eq(cmpFeb.win.to,'2024-01-29');
+// primo giorno del mese: confronto 1 giorno vs 1 giorno
+const cmp1=spendCompare(regTx,'2026-12-01','2026-12-01','2026-11-01','2026-11-30',addDays,daysBetween,['Banca']);
+eq(cmp1.cur,80000); eq(cmp1.prev,0); eq(cmp1.win.days,1);
+// mese personalizzato che inizia il 27: periodo 27 nov-26 dic, prima 27 ott-26 nov
+const mstTx=[{d:'2026-10-27',m:5000,t:'u',ac:'B',c:'X'},{d:'2026-11-25',m:7000,t:'u',ac:'B',c:'X'},
+             {d:'2026-11-27',m:9000,t:'u',ac:'B',c:'X'},{d:'2026-12-26',m:11000,t:'u',ac:'B',c:'X'}];
+const cmpMst=spendCompare(mstTx,'2026-11-27','2026-12-26','2026-10-27','2026-11-26',addDays,daysBetween,null);
+eq(cmpMst.cur,20000); eq(cmpMst.prev,12000); eq(cmpMst.delta,8000);
+// heatmap: pianificate future escluse col cap
+eq(heatDays([{d:'2026-12-31',m:5000,t:'u'},{d:'2026-12-10',m:3000,t:'u'}],2026,12,31,'2026-12-15')[30],0);
+eq(heatDays([{d:'2026-12-10',m:3000,t:'u'}],2026,12,31,'2026-12-15')[9],3000);
+// weekdayAvg: entrate e trasferimenti NON contano nelle spese
+const wd2=weekdayAvg([{d:'2026-12-07',m:700,t:'u'},{d:'2026-12-07',m:99900,t:'e'},
+  {d:'2026-12-07',m:55500,t:'t'}],'2026-12-07','2026-12-13',dowT,daysBetweenT,addDaysT);
+eq(wd2.tot[0],700); eq(wd2.avg[0],700);
+eq(weekdayAvg([{d:'2026-12-07',m:99900,t:'e'}],'2026-12-07','2026-12-13',dowT,daysBetweenT,addDaysT,'e').tot[0],99900);
+// balanceSeries: trasferimento tra conti entrambi inclusi = neutro
+eq(balanceSeries([{d:'2026-01-02',m:10000,t:'t',ac:'A',to:'B',c:''}],5000,['A','B'],
+  [{k:'2026-01-31',end:'2026-01-31'}])[0].v,5000);
+// forecast: ultimo giorno mese corto
+eq(forecastCalc({balance:0,spentSoFar:28000,earnedSoFar:0,daysElapsed:28,daysTotal:28,plannedIn:0,plannedOut:0}).rhythm,0);
 
 console.log(`OK: ${n} test passati`);
