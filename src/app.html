@@ -1180,7 +1180,7 @@ function seasonHue(m){
 const INV_TICKERS={XEON:'XEON.MI',SWDA:'SWDA.MI',SWRD:'SWRD.MI',AEEM:'AEEM.MI',ZPRV:'ZPRV.DE',ZPRX:'ZPRX.DE'};
 const INV_ISIN={XEON:'LU0290358497',SWDA:'IE00B4L5Y983',SWRD:'IE00BFY0GT14',AEEM:'LU1681045370',ZPRV:'IE00BSPLC413',ZPRX:'IE00BSPLC298'};
 function invClean(o){
-  const d={pos:[],ops:[],manual:[],snaps:[],targets:{},houseTarget:0,pacAmt:50000,prices:{},priceAt:'',priceSrc:''};
+  const d={pos:[],ops:[],manual:[],snaps:[],targets:{},houseTarget:0,pacAmt:50000,prices:{},priceAt:'',priceSrc:'',liqMode:'conti',liqManual:0};
   if(!o||typeof o!=='object')return d;
   const num=(v,fb)=>{const n=+v;return isFinite(n)?n:(fb||0)};
   d.pos=(Array.isArray(o.pos)?o.pos:[]).filter(p=>p&&typeof p==='object').map(p=>({
@@ -1222,6 +1222,11 @@ function invClean(o){
     if(q&&+q.p>0)d.prices[String(k).toUpperCase().slice(0,16)]={p:+q.p,d:String(q.d||''),src:String(q.src||'')};
   }
   d.priceAt=String(o.priceAt||'');d.priceSrc=String(o.priceSrc||'');
+  /* liquidita' patrimonio: 'conti' = somma conti inclusi (default storico),
+     'manuale' = importo separato, per chi nei conti ha gia' il valore
+     degli investimenti e non deve sommarlo due volte */
+  d.liqMode=o.liqMode==='manuale'?'manuale':'conti';
+  d.liqManual=Math.round(num(o.liqManual));
   return d;
 }
 /* prezzo corrente posizione: manuale se impostato di recente dall'utente
@@ -1240,15 +1245,17 @@ function invTotals(pos,prices){
     if(p.bucket==='casa')casa+=v;else lungo+=v;}
   return {value,invested,gain:value-invested,pct:invested>0?(value-invested)/invested:0,lungo,casa};
 }
-/* patrimonio = liquidita' conti inclusi + investimenti + pensione + crediti - debiti */
-function patrimonioCalc(liqCents,pos,prices,manual){
+/* liquidita' usata nel patrimonio secondo la modalita' scelta */
+function patLiq(d,accountsLiq){return d&&d.liqMode==='manuale'?Math.round(+d.liqManual||0):accountsLiq}
+/* patrimonio = liquidita' (manuale o conti inclusi) + investimenti + pensione + crediti - debiti */
+function patrimonioCalc(liqCents,pos,prices,manual,liqMode){
   const inv=invTotals(pos,prices);
   let pens=0,cred=0,debt=0,altro=0;
   for(const m of manual||[]){
     if(m.kind==='pensione')pens+=m.amount;else if(m.kind==='credito')cred+=m.amount;
     else if(m.kind==='debito')debt+=Math.abs(m.amount);else altro+=m.amount;
   }
-  return {liq:liqCents,inv:inv.value,invested:inv.invested,gain:inv.gain,gainPct:inv.pct,
+  return {liq:liqCents,liqMode:liqMode==='manuale'?'manuale':'conti',inv:inv.value,invested:inv.invested,gain:inv.gain,gainPct:inv.pct,
     lungo:inv.lungo,casa:inv.casa,pens,cred,debt,altro,
     total:liqCents+inv.value+pens+cred+altro-debt};
 }
@@ -1369,9 +1376,11 @@ function invPackSummary(d){
     if(m.kind==='pensione')pens+=m.amount;else if(m.kind==='credito')cred+=m.amount;
     else if(m.kind==='debito')debt+=Math.abs(m.amount);else altro+=m.amount;
   }
+  const liq=d.liqMode==='manuale'?d.liqManual:null;
   return {pos:d.pos.length,manual:d.manual.length,ops:d.ops.length,snaps:d.snaps.length,
     invValue:t.value,invested:t.invested,gain:t.gain,lungo:t.lungo,casa:t.casa,
     pens,cred,debt,altro,houseTarget:d.houseTarget,pacAmt:d.pacAmt,
+    liqMode:d.liqMode,liq,total:liq==null?null:liq+t.value+pens+cred+altro-debt,
     targets:Object.keys(d.targets).length,prices:Object.keys(d.prices).length};
 }
 function invPackParse(text){
@@ -1387,6 +1396,8 @@ function invPackParse(text){
   if(badPos)return {error:'Pacchetto non valido: '+badPos+' posizioni senza ticker/nome o quote valide.'};
   const badMan=(o.manual||[]).filter(x=>!x||typeof x!=='object'||!x.name||!['pensione','credito','debito','altro'].includes(x.kind)||!isFinite(+x.amount)).length;
   if(badMan)return {error:'Pacchetto non valido: '+badMan+' voci manuali non valide.'};
+  if(o.liqMode!=null&&!['manuale','conti'].includes(o.liqMode))return {error:'Pacchetto non valido: liqMode deve essere "manuale" o "conti".'};
+  if(o.liqManual!=null&&!isFinite(+o.liqManual))return {error:'Pacchetto non valido: liqManual deve essere un importo in centesimi.'};
   const badPrice=Object.values(o.prices||{}).filter(q=>!q||!(+q.p>0)).length;
   if(badPrice)return {error:'Pacchetto non valido: '+badPrice+' prezzi di riferimento non validi.'};
   const d=invClean(o);
@@ -1404,7 +1415,7 @@ function invPackExport(d,exportedAt){
   const c=invClean(d);
   return {kind:INV_PACK_KIND,version:1,exportedAt:exportedAt||'',
     pos:c.pos,ops:c.ops,manual:c.manual,targets:c.targets,
-    houseTarget:c.houseTarget,pacAmt:c.pacAmt,prices:c.prices,
+    houseTarget:c.houseTarget,pacAmt:c.pacAmt,liqMode:c.liqMode,liqManual:c.liqManual,prices:c.prices,
     priceAt:c.priceAt,priceSrc:c.priceSrc,snaps:c.snaps};
 }
 function invSectionEmpty(d){
@@ -2187,7 +2198,7 @@ function renderSheet(){
     el.hidden=true;el.innerHTML='';document.body.style.overflow='';_sheetName=null;_syncSheetOpen();return;
   }
   clearTimeout(_sheetCloseT);_sheetCloseT=0;
-  const f={add:sAdd,dup:sDup,flt:sFlt,chk:sChk,goals:sGoals,goaledit:sGoalEdit,xp:sXp,sort:sSort,ctrend:sCT,bk:sBk,bkitem:sBkItem,disp:sDisp,rec:sRec,recedit:sRecEdit,nw:sNW,tax:sTax,month:sMonth,settings:sSettings,cats:sCats,cat:sCat,acc:sAcc,imp:sImp,fc:sForecast,tpls:sTpls,tpledit:sTplEdit,privacy:sPrivacy,pin:sPin,enc:sEnc,homelayout:sHomeLayout,invpos:sInvPos,invtrade:sInvTrade,invpac:sInvPac,invinc:sInvInc,invimp:sInvImp,invman:sInvMan,invhelp:sInvHelp}[S.sheet];
+  const f={add:sAdd,dup:sDup,flt:sFlt,chk:sChk,goals:sGoals,goaledit:sGoalEdit,xp:sXp,sort:sSort,ctrend:sCT,bk:sBk,bkitem:sBkItem,disp:sDisp,rec:sRec,recedit:sRecEdit,nw:sNW,tax:sTax,month:sMonth,settings:sSettings,cats:sCats,cat:sCat,acc:sAcc,imp:sImp,fc:sForecast,tpls:sTpls,tpledit:sTplEdit,privacy:sPrivacy,pin:sPin,enc:sEnc,homelayout:sHomeLayout,invpos:sInvPos,invtrade:sInvTrade,invpac:sInvPac,invinc:sInvInc,invimp:sInvImp,invman:sInvMan,invliq:sInvLiq,invhelp:sInvHelp}[S.sheet];
   const wasOpen=!el.hidden&&!!_sheetName;
   const prevSb=wasOpen?el.querySelector('.sbody'):null;
   const prevH=prevSb?prevSb.offsetHeight:0;
@@ -3236,7 +3247,7 @@ function vHome(v){
       const P=patNow(),vm=patVar(1);
       return `<button class="card" data-act="tab" data-v="pat" style="width:100%;text-align:left"><h3>Patrimonio totale</h3>
       <div class="bigv num"${fitA(fmtE(P.total),30,11)}>${fmtE(P.total)}</div>
-      <p class="small" style="margin:4px 0 0">Investimenti ${fmtE(P.inv)} · guadagno <span class="num ${P.gain>=0?'pos':'neg'}">${signE(P.gain)}</span>${vm?' · mese <span class="num '+(vm.d>=0?'pos':'neg')+'">'+signE(vm.d)+'</span>':''}</p></button>`})(),
+      <p class="small" style="margin:4px 0 0">Investimenti ${fmtE(P.inv)} · liquidità ${P.liqMode==='manuale'?'manuale':'conti'} ${fmtE(P.liq)} · guadagno <span class="num ${P.gain>=0?'pos':'neg'}">${signE(P.gain)}</span>${vm?' · mese <span class="num '+(vm.d>=0?'pos':'neg')+'">'+signE(vm.d)+'</span>':''}</p></button>`})(),
     modelli:`<div class="sec2"><h3>Modelli rapidi</h3><button data-act="tpls">Gestisci</button></div>
   ${tpl.length?`<div class="tplrow">${tpl.map(tplCard).join('')}</div>`
     :`<button class="lrow" data-act="tplnew"><span>${ic('tpl',20)} Crea il primo modello<span class="s">Es. caffè, spesa, benzina: un tocco e il movimento è registrato</span></span>${ic('chev')}</button>`}`,
@@ -3418,7 +3429,7 @@ function catDeltaHtml(){
 const PRICES_URL='https://raw.githubusercontent.com/Deviato2/registro-cassa/prezzi/prices.json';
 const inv=()=>S.meta.inv;
 const liqTot=()=>{const b=balances();return S.meta.accounts.filter(a=>a.inc).reduce((s,a)=>s+(b[a.name]||0),0)};
-const patNow=()=>patrimonioCalc(liqTot(),inv().pos,inv().prices,inv().manual);
+const patNow=()=>patrimonioCalc(patLiq(inv(),liqTot()),inv().pos,inv().prices,inv().manual,inv().liqMode);
 const eurIn=c=>String(+(c/100).toFixed(2)).replace('.',',');
 const pctFmt=p=>(p>=0?'+':'−')+Math.abs(p*100).toFixed(1).replace('.',',')+'%';
 const signE=c=>(c>=0?'+':'−')+fmtE(Math.abs(c));
@@ -3475,7 +3486,7 @@ function vPat(v){
     <div class="hs">${vm?`Mese scorso <b class="num ${vm.d>=0?'pos':'neg'}">${signE(vm.d)}</b>`:''}${vm&&vy?' · ':''}${vy?`12 mesi <b class="num ${vy.d>=0?'pos':'neg'}">${signE(vy.d)}</b>`:(!vm&&!vy?'Lo storico si costruisce con gli snapshot mensili automatici':'')}</div>
     <div class="hrow2">
       <div class="hchip"><span>Investimenti</span><b class="num"${fitA(fmtE(P.inv),17.5,7.9)}>${fmtE(P.inv)}</b></div>
-      <div class="hchip"><span>Liquidità</span><b class="num"${fitA(fmtE(P.liq),17.5,7.9)}>${fmtE(P.liq)}</b></div>
+      <div class="hchip"><span>Liquidità (${P.liqMode==='manuale'?'manuale':'conti'})</span><b class="num"${fitA(fmtE(P.liq),17.5,7.9)}>${fmtE(P.liq)}</b></div>
       <div class="hchip"><span>Guadagno inv.</span><b class="num ${P.gain>=0?'pos':'neg'}"${fitA(signE(P.gain),17.5,7.9)}>${signE(P.gain)}</b></div>
     </div>
   </section>
@@ -3487,10 +3498,11 @@ function vPat(v){
   <section class="card"><h3>Composizione</h3>
     ${allocBar([
       {l:'Fondo lungo termine',v:P.lungo,c:'#26a69a'},{l:'Fondo casa',v:P.casa,c:'#f5a623'},
-      {l:'Liquidità conti',v:P.liq,c:'#3fa4f0'},{l:'Fondi pensione',v:P.pens,c:'#8e44ad'},
+      {l:P.liqMode==='manuale'?'Liquidità (manuale)':'Liquidità (conti inclusi)',v:P.liq,c:'#3fa4f0'},{l:'Fondi pensione',v:P.pens,c:'#8e44ad'},
       {l:'Crediti',v:P.cred,c:'#7cb342'},{l:'Altro',v:P.altro,c:'#607d8b'}],
       Math.max(1,P.lungo+P.casa+P.liq+P.pens+P.cred+P.altro))}
-    <p class="small" style="margin:4px 0 0">Liquidità = conti con interruttore acceso. Se un conto è la liquidità del broker e gli strumenti sono nelle posizioni, spegni l’interruttore di quel conto o lascialo fuori dai conti: così non conti due volte gli stessi soldi.${P.debt?` Debiti sottratti: <b class="num">${fmtE(P.debt)}</b>.`:''}</p>
+    <button class="lrow" data-act="invliq" style="width:100%;text-align:left;margin-top:8px"><span><b>Liquidità (${P.liqMode==='manuale'?'manuale':'conti inclusi'})</b><span class="s">${P.liqMode==='manuale'?'Importo separato: i saldi dei conti non vengono sommati al patrimonio.':'Somma dei conti con interruttore acceso.'} Tocca per cambiare.</span></span><span class="num">${fmtE(P.liq)}</span></button>
+    <p class="small" style="margin:4px 0 0">Se nei conti hai già il valore degli investimenti, usa la liquidità manuale: conti e investimenti non si sommano due volte.${P.debt?` Debiti sottratti: <b class="num">${fmtE(P.debt)}</b>.`:''}</p>
     ${I.priceAt?`<p class="small" style="margin:6px 0 0">Prezzi aggiornati il ${new Date(I.priceAt).toLocaleDateString('it-IT')} (${esc(I.priceSrc||'auto')}). Chiusure giornaliere, non tempo reale.</p>`:'<p class="small" style="margin:6px 0 0">Prezzi automatici non ancora scaricati: tocca “Aggiorna prezzi” o imposta il prezzo a mano nella posizione.</p>'}
   </section>
   ${I.houseTarget>0?`<section class="card"><h3>Fondo casa</h3>
@@ -3576,7 +3588,7 @@ function sInvTrade(){
   <label class="f">Commissioni (${esc(CUR.sym)})<input id="ivfee" inputmode="decimal" value="${esc(F.fees)}" autocomplete="off"></label></div>
   <div class="grid2"><label class="f">Data<input id="ivd" type="date" value="${esc(F.d)}"></label>
   <label class="f">${F.kind==='sell'?'Accredita sul conto':'Scala dal conto'}<select id="ivac">${opt('','Nessun conto',!F.ac)}${S.meta.accounts.map(a=>opt(a.name,a.name,a.name===F.ac)).join('')}</select></label></div>
-  <p class="small" style="margin:0 0 12px">${F.kind==='sell'?'La vendita riduce quote e investito in proporzione al PMC; il ricavato entra sul conto scelto senza contare come entrata nelle statistiche.':'L’acquisto scala l’importo dal conto scelto senza contare come spesa nelle statistiche: è un trasferimento verso l’investimento. Il prezzo è precompilato con l’ultimo noto: correggilo con quello vero di esecuzione.'}</p>
+  <p class="small" style="margin:0 0 12px">${F.kind==='sell'?'La vendita riduce quote e investito in proporzione al PMC; il ricavato entra sul conto scelto senza contare come entrata nelle statistiche.':'L’acquisto scala l’importo dal conto scelto senza contare come spesa nelle statistiche: è un trasferimento verso l’investimento. Il prezzo è precompilato con l’ultimo noto: correggilo con quello vero di esecuzione.'}${inv().liqMode==='manuale'?' Liquidità manuale attiva: questo importo la aggiorna da solo ('+(F.kind==='sell'?'aumenta':'diminuisce')+'), i conti non vengono sommati al patrimonio.':''}</p>
   <div class="row"><button class="btn pri" data-act="invtradesave">Registra ${F.kind==='sell'?'vendita':'acquisto'}</button></div>`);
 }
 function sInvPac(){
@@ -3615,13 +3627,22 @@ function sInvInc(){
   <label class="f">Data<input id="ivid" type="date" value="${esc(F.d)}"></label></div>
   <label class="f">Accredita sul conto (vuoto = reinvestito / non tracciato)<select id="iviac">${opt('','Nessun conto',!F.ac)}${S.meta.accounts.map(a=>opt(a.name,a.name,a.name===F.ac)).join('')}</select></label>
   <div class="row"><button class="btn pri" data-act="invincsave">Registra incasso</button></div>
-  <p class="small" style="margin:8px 0 0">Se scegli un conto, l’incasso entra nel saldo senza gonfiare le entrate nelle statistiche (resta visibile nei Movimenti come Investimento).</p>
+  <p class="small" style="margin:8px 0 0">Se scegli un conto, l’incasso entra nel saldo senza gonfiare le entrate nelle statistiche (resta visibile nei Movimenti come Investimento).${inv().liqMode==='manuale'?' Liquidità manuale attiva: l’incasso la aumenta da solo, i conti non vengono sommati al patrimonio.':''}</p>
   <div class="sec">Scadenze bond</div>
   ${mat.length?mat.map(m=>{const days=daysBetween(TODAY,m.d);
     return `<div class="nextrow"><span class="ico" style="--c:${days<=60?'#e53935':'#f5a623'}">${ic('calg',20)}</span><span class="grow"><b>${esc(m.ticker||m.name)}</b><span>${longDate(m.d)} · tra ${days} giorni${days<=60?' · in arrivo':''}</span></span><b class="num">${fmtE(m.amount)}</b></div>`}).join('')
     :'<p class="small">Nessuna scadenza futura. Imposta scadenza e nominale nella posizione bond.</p>'}
   ${ops.length?`<div class="sec">Ultimi incassi</div>${ops.map(o=>{const p=invPosById(o.posId);
     return `<div class="nextrow"><span class="grow"><b>${INV_OP_LAB[o.kind]}${p?' '+(p.ticker||p.name):''}</b><span>${dShort(o.d)}${o.ac?' · '+esc(o.ac):' · reinvestito'}</span></span><b class="num pos">+${fmtE(o.amount)}</b></div>`}).join('')}`:''}`);
+}
+function sInvLiq(){
+  const I=inv(),F=S.IV,conti=liqTot();
+  return sheetShell('Liquidità del patrimonio',`
+  <div class="seg"><button data-act="invliqmode" data-v="manuale" aria-pressed="${F.mode==='manuale'}">Manuale</button><button data-act="invliqmode" data-v="conti" aria-pressed="${F.mode==='conti'}">Conti inclusi</button></div>
+  ${F.mode==='manuale'?`<label class="f">Liquidità manuale (${esc(CUR.sym)})<input id="ivliqam" inputmode="decimal" value="${esc(F.amount)}" autocomplete="off" placeholder="4260"></label>
+  <p class="small" style="margin:0 0 12px">Nel patrimonio entra solo questo importo come liquidità: i saldi dei conti <b>non</b> vengono sommati. È la scelta giusta se nei conti hai già dentro il valore degli investimenti: così conti e investimenti non si sommano due volte. Acquisti, vendite e cedole registrati aggiornano questo importo da soli.</p>`
+  :`<p class="small" style="margin:0 0 12px">Nel patrimonio entra la somma dei conti con interruttore acceso: ora <b class="num">${fmtE(conti)}</b>. Usala solo se quei saldi sono liquidità vera e non contengono già il valore degli investimenti, altrimenti il totale si gonfia.</p>`}
+  <div class="row"><button class="btn pri" data-act="invliqsave">Salva liquidità</button></div>`);
 }
 function sInvMan(){
   const F=S.IV;
@@ -3642,6 +3663,8 @@ function invPackSummaryHtml(sm,title){
   ${row('di cui Fondo lungo termine',fmtE(sm.lungo))}${row('di cui Fondo casa',fmtE(sm.casa))}
   ${row('Investito totale',fmtE(sm.invested))}${row('Guadagno',signE(sm.gain))}
   ${row('Fondi pensione',fmtE(sm.pens))}${row('Crediti',fmtE(sm.cred))}
+  ${row('Liquidità usata nel totale',sm.liqMode==='manuale'?fmtE(sm.liq)+' (manuale)':'conti inclusi')}
+  ${row('Patrimonio totale risultante',sm.total!=null?fmtE(sm.total):'dai conti inclusi')}
   ${sm.debt?row('Debiti','−'+fmtE(sm.debt)):''}
   ${row('Obiettivi PAC',sm.targets?sm.targets+' gruppi':'—')}
   ${row('Obiettivo Fondo casa',sm.houseTarget?fmtE(sm.houseTarget):'—')}
@@ -3659,7 +3682,7 @@ function sInvImp(){
   <div class="row"><button class="btn pri" data-act="invpkdone">Vedi Patrimonio</button></div>`);
   return sheetShell('Import / Export investimenti',`
   <div class="sec" style="margin-top:0">Pacchetto patrimonio (JSON)</div>
-  <p class="small" style="margin:0 0 10px">Importa in un colpo solo posizioni, fondi pensione, crediti, obiettivi PAC, obiettivo Fondo casa, prezzi di riferimento e snapshot. Formato: <span style="font-family:ui-monospace,monospace;overflow-wrap:anywhere">{"kind":"registro-cassa-investimenti","version":1,"pos":[…],"manual":[…],"targets":{…},"houseTarget":…,"pacAmt":…,"prices":{…},"snaps":[…]}</span> — importi in centesimi, prezzi in euro.</p>
+  <p class="small" style="margin:0 0 10px">Importa in un colpo solo posizioni, fondi pensione, crediti, obiettivi PAC, obiettivo Fondo casa, prezzi di riferimento e snapshot. Formato: <span style="font-family:ui-monospace,monospace;overflow-wrap:anywhere">{"kind":"registro-cassa-investimenti","version":1,"pos":[…],"manual":[…],"targets":{…},"houseTarget":…,"pacAmt":…,"liqMode":"manuale","liqManual":…,"prices":{…},"snaps":[…]}</span> — importi in centesimi, prezzi in euro. Con <b>liqMode manuale</b> la liquidità del pacchetto sostituisce la somma dei conti: niente doppio conteggio se nei conti c’è già il valore degli investimenti.</p>
   <div class="row"><label class="btn pri" style="cursor:pointer">Importa pacchetto patrimonio (JSON)<input type="file" id="ivpkfi" accept=".json,application/json,*/*" hidden></label>
   <button class="btn" data-act="invpkexp">Scarica pacchetto patrimonio</button></div>
   <div class="sec">Import iniziale guidato</div>
@@ -3721,6 +3744,7 @@ async function invTradeSave(){
   }
   inv().ops.push({id:'o'+Date.now().toString(36),posId:p.id,kind:F.kind,d,amount:cents,price,shares:opShares,fees,ac,note:realized!=null?'realizzato '+eurIn(realized):''});
   if(ac)S.tx.push({_i:++S.uid,d,m:cents,t:'i',ac,c:p.ticker||p.name,s:F.kind,n:'',to:''});
+  if(inv().liqMode==='manuale')inv().liqManual+=F.kind==='buy'?-cents:cents;
   patSnapNow();S.sheet=null;render();
   toast((F.kind==='buy'?'Acquisto':'Vendita')+' registrato: '+fmtE(cents),true);
   await persistMeta();if(ac)await persist([d.slice(0,7)]);
@@ -3732,6 +3756,7 @@ async function invIncSave(){
   const p=posId?invPosById(posId):null;
   inv().ops.push({id:'o'+Date.now().toString(36),posId,kind,d,amount:cents,price:0,shares:0,fees:0,ac,note:''});
   if(ac)S.tx.push({_i:++S.uid,d,m:cents,t:'i',ac,c:p?(p.ticker||p.name):INV_OP_LAB[kind],s:kind,n:'',to:''});
+  if(inv().liqMode==='manuale')inv().liqManual+=cents;
   patSnapNow();S.sheet=null;render();toast('Incasso registrato: '+fmtE(cents),true);
   await persistMeta();if(ac)await persist([d.slice(0,7)]);
 }
@@ -4052,6 +4077,13 @@ document.addEventListener('click',async e=>{
       else inv().manual.push({id:'m'+Date.now().toString(36),...data});
       patSnapNow();S.sheet=null;render();toast('Voce salvata',true);await persistMeta();break}
     case 'invmandel':if(S.confirm!=='invmandel'){S.confirm='invmandel';renderSheet()}else{inv().manual=inv().manual.filter(x=>x.id!==S.IV.id);patSnapNow();S.sheet=null;S.confirm='';render();await persistMeta()}break;
+    case 'invliq':S.IV={mode:inv().liqMode,amount:eurIn(inv().liqManual)};S.sheet='invliq';renderSheet();break;
+    case 'invliqmode':{const el=$('#ivliqam');if(el)S.IV.amount=el.value;S.IV.mode=v;renderSheet();break}
+    case 'invliqsave':{if(S.IV.mode==='manuale'){const am=parseNum(($('#ivliqam')||{}).value);
+        if(am==null){toast('Importo liquidità non valido');break}
+        inv().liqMode='manuale';inv().liqManual=Math.round(am*100);}
+      else inv().liqMode='conti';
+      patSnapNow();S.sheet=null;render();toast('Liquidità patrimonio aggiornata',true);await persistMeta();break}
     case 'invimp':S.invPack=null;S.invPackDone=null;S.sheet='invimp';renderSheet();break;
     case 'invpkok':await applyInvPack();break;
     case 'invpkcancel':S.invPack=null;renderSheet();toast('Import annullato: nulla è cambiato');break;
@@ -4059,7 +4091,7 @@ document.addEventListener('click',async e=>{
     case 'invexp':case 'invpatexp':case 'invpkexp':{const I=inv();let data,name;
       if(a==='invpkexp'){data=JSON.stringify(invPackExport(I,new Date().toISOString()),null,2);name='pacchetto-patrimonio-'+TODAY+'.json'}
       else if(a==='invexp'){data=invCsvExport(I.pos,I.prices);name='posizioni-'+TODAY+'.csv'}
-      else{const P=patNow();data='\ufeffvoce;importo\r\n'+[['Liquidita conti',P.liq],['Investimenti',P.inv],['di cui Fondo lungo termine',P.lungo],['di cui Fondo casa',P.casa],['Fondi pensione',P.pens],['Crediti',P.cred],['Altro',P.altro],['Debiti',-P.debt],['PATRIMONIO TOTALE',P.total]].map(r=>'"'+r[0]+'";"'+eurIn(r[1])+'"').join('\r\n')+'\r\n';name='patrimonio-'+TODAY+'.csv'}
+      else{const P=patNow();data='\ufeffvoce;importo\r\n'+[['Liquidita '+(P.liqMode==='manuale'?'(manuale)':'(conti inclusi)'),P.liq],['Investimenti',P.inv],['di cui Fondo lungo termine',P.lungo],['di cui Fondo casa',P.casa],['Fondi pensione',P.pens],['Crediti',P.cred],['Altro',P.altro],['Debiti',-P.debt],['PATRIMONIO TOTALE',P.total]].map(r=>'"'+r[0]+'";"'+eurIn(r[1])+'"').join('\r\n')+'\r\n';name='patrimonio-'+TODAY+'.csv'}
       if(DL){try{await DL.save({filename:name,data});toast('File salvato');break}catch(e){if(e&&e.code==='declined')break}}
       S.exportText=data;renderSheet();break}
     case 'tab':S.sheet=null;S.tab=v;S.confirm='';render();window.scrollTo(0,0);break;
@@ -4476,7 +4508,7 @@ function handleBack(){
   if(S.sheet==='tpledit'){S.T=null;S.sheet='tpls';S.confirm='';renderSheet();return true}
   if(['pin'].includes(S.sheet)){S.sheet='privacy';renderSheet();return true}
   if(S.sheet==='homelayout'){S.sheet='disp';S.confirm='';renderSheet();return true}
-  if(['invpos','invtrade','invpac','invinc','invimp','invman'].includes(S.sheet)){S.sheet=null;renderSheet();return true}
+  if(['invpos','invtrade','invpac','invinc','invimp','invman','invliq'].includes(S.sheet)){S.sheet=null;renderSheet();return true}
   if(['rec','nw','tax','bk','disp','goals','tpls','privacy'].includes(S.sheet)){S.sheet='settings';S.confirm='';renderSheet();return true}
   if(S.sheet){closeSheet();return true}
   if(S.tab!=='home'){S.tab='home';render();return true}
