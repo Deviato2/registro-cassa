@@ -16,7 +16,7 @@ const rec = html.match(/function occ\(r,i\)\{[\s\S]*?\n\}\nfunction recDue[\s\S]
 const api = new Function(pure + helpers + rec +
   ';return {parseNum,parseDate,parseCSV,parse1Money,effOf,accountsFrom,evalExpr,recDue,recNext,addMonths,monthsBetween,addDays,daysBetween,' +
   'sumEU,amtFitPx,sameDaysWindow,spendCompare,forecastCalc,heatDays,weekdayAvg,catDeltas,balanceSeries,tplClean,parseReleaseBuild,releaseNotes,' +
-  'encryptBackup,decryptBackup,isEncBackup,normLook,homeLayoutClean,swipeAction,scrubIndex,seasonHue,sheetScrollKeep};')();
+  'encryptBackup,decryptBackup,isEncBackup,normLook,homeLayoutClean,swipeAction,scrubIndex,seasonHue,sheetScrollKeep,invClean,posPrice,priceSrcLabel,posValue,posPMC,posGain,invTotals,patrimonioCalc,patLiq,applyBuy,applySell,pacSuggest,snapUpsert,incomeTotals,maturityList,invCsvParse,invCsvExport,invPackParse,invPackExport,invPackSummary,invSectionEmpty};')();
 const { addDays, daysBetween, parseNum, parseDate, parseCSV, parse1Money, effOf, accountsFrom, evalExpr, recDue, recNext,
   sumEU, amtFitPx, sameDaysWindow, spendCompare, forecastCalc, heatDays, weekdayAvg, catDeltas, balanceSeries, tplClean,
   parseReleaseBuild, releaseNotes, encryptBackup, decryptBackup, isEncBackup,
@@ -268,17 +268,17 @@ eq(amtFitPx('1.000,00 €',30,8) > amtFitPx('100.000,00 €',30,8),true);
 
 
 // --- grafica v5: temi/testo/layout Home (migrazione sicura) ---
-eq(normLook(null),{theme:'petrolio',text:'m',home:{order:['confronto','previsione','modelli','scadenze','recenti'],hidden:[]},widgetBg:'petrolio'});
+eq(normLook(null),{theme:'petrolio',text:'m',home:{order:['confronto','previsione','patrimonio','modelli','scadenze','recenti'],hidden:[]},widgetBg:'petrolio',widgetPat:true});
 eq(normLook({theme:'blu',text:'l',widgetBg:'trasparente'}).theme,'blu');
 eq(normLook({theme:'boh',text:'xxl',widgetBg:'rosso'}).theme,'petrolio');
 eq(normLook({theme:'boh',text:'xxl',widgetBg:'rosso'}).text,'m');
-eq(normLook('vecchio').home.order.length,5);
+eq(normLook('vecchio').home.order.length,6);
 // layout: ordine parziale completato, duplicati e chiavi ignote rimossi, hidden filtrata
 eq(homeLayoutClean({order:['recenti','recenti','xxx','modelli'],hidden:['modelli','xxx','modelli']}),
-   {order:['recenti','modelli','confronto','previsione','scadenze'],hidden:['modelli']});
+   {order:['recenti','modelli','confronto','previsione','patrimonio','scadenze'],hidden:['modelli']});
 eq(homeLayoutClean(null).hidden,[]);
 eq(homeLayoutClean({order:'no',hidden:'no'}).order,
-   ['confronto','previsione','modelli','scadenze','recenti']);
+   ['confronto','previsione','patrimonio','modelli','scadenze','recenti']);
 // swipe: soglia, direzione, gesto verticale ignorato
 eq(swipeAction(90,10),'dup');
 eq(swipeAction(-90,10),'del');
@@ -309,4 +309,161 @@ eq(html.includes('body.sheet-open .top'),true);      // niente backdrop-filter s
 eq(html.includes("setTimeout(()=>v.classList.remove('anim','tabin'),520)"),true); // anim view one-shot
 eq(html.includes('#view.anim .donut svg'),true);     // donut non riparte a ogni re-render
 
+// --- investimenti / patrimonio ---
+const { invClean, posPrice, priceSrcLabel, posValue, posPMC, posGain, invTotals, patrimonioCalc, patLiq, applyBuy,
+  applySell, pacSuggest, snapUpsert, incomeTotals, maturityList, invCsvParse, invCsvExport, invPackParse, invPackExport, invPackSummary, invSectionEmpty } = api;
+// migrazione: backup vecchio senza inv -> sezione vuota, niente crash
+eq(invClean(undefined).pos, []); eq(invClean(null).pacAmt, 50000);
+eq(invClean({pos:[{ticker:'xeon',shares:'10',invested:150000,kind:'etf',bucket:'casa'}]}).pos[0].ticker,'XEON');
+const posA={id:'a',name:'XEON',ticker:'XEON',isin:'',kind:'etf',bucket:'casa',group:'XEON',shares:10,invested:150000,manualPrice:0,manualDate:'',maturity:'',nominal:0,coupon:0,color:'#000000'};
+const prices={XEON:{p:160,d:'2026-12-30',src:'auto'}};
+eq(posValue(posA,prices),160000); eq(posPMC(posA),150);
+eq(posGain(posA,prices),{value:160000,gain:10000,pct:10000/150000});
+// precedenza prezzi: vince il piu' recente tra cache auto e manuale
+eq(posValue({...posA,manualPrice:155,manualDate:'2026-12-31'},prices),155000); // manuale piu' nuovo
+eq(posValue({...posA,manualPrice:155,manualDate:'2026-12-30'},prices),160000); // pari data: cache
+eq(posValue({...posA,manualPrice:155,manualDate:'2026-12-01'},prices),160000); // cache piu' nuova
+eq(posValue({...posA,manualPrice:155},prices),160000); // manuale senza data: cache
+eq(posPrice({...posA,manualPrice:155,manualDate:'2026-12-31'},{}).src,'manuale'); // fallback
+eq(posPrice(posA,{}),{p:0,d:'',src:''});
+// bond Teleborsa in cache supera il manuale vecchio, etichetta fonte
+const bondT={...posA,ticker:'BTP28',kind:'bond',manualPrice:99.5,manualDate:'2026-12-31'};
+const qT=posPrice(bondT,{BTP28:{p:100.17,d:'2027-01-04',src:'Teleborsa'}});
+eq(qT.p,100.17); eq(priceSrcLabel(qT),'Teleborsa');
+eq(priceSrcLabel({src:'yahoo:XEON.MI'}),'Yahoo'); eq(priceSrcLabel({src:'manuale'}),'manuale');
+eq(html.includes('bond da Teleborsa'),true);
+// acquisto 500 euro a 160: quote calcolate, investito cresce
+const buy=applyBuy(posA,50000,160,0,0);
+eq(Math.round(buy.bought*10000),31250); eq(buy.invested,200000);
+// acquisto con commissioni: quote su importo netto
+eq(Math.round(applyBuy(posA,50000,160,0,500).bought*10000),30938);
+// vendita meta' quote: investito si riduce in proporzione al PMC
+const sell=applySell(posA,80000,160,5,0);
+eq(sell.shares,5); eq(sell.invested,75000); eq(sell.realized,5000);
+// vendita oltre le quote: clamp
+eq(applySell(posA,999999,160,999,0).shares,0);
+// patrimonio: liquidita + investimenti + pensione + crediti - debiti
+const pat=patrimonioCalc(400000,[posA],prices,[
+  {name:'P',kind:'pensione',amount:100000},{name:'C',kind:'credito',amount:20000},
+  {name:'D',kind:'debito',amount:30000}]);
+eq(pat.total,400000+160000+100000+20000-30000); eq(pat.casa,160000); eq(pat.lungo,0);
+// PAC: target 80/20, valori 800/0, PAC 100 -> tutto al gruppo sotto target
+const sug=pacSuggest([{name:'A',value:80000},{name:'B',value:0}],{A:80,B:20},10000);
+eq(sug.A+sug.B,10000); eq(sug.B,10000);
+// PAC gia' in target: divisione proporzionale
+const sug2=pacSuggest([{name:'A',value:80000},{name:'B',value:20000}],{A:80,B:20},10000);
+eq(sug2,{A:8000,B:2000});
+// snapshot mensile: upsert stesso mese sostituisce
+eq(snapUpsert([{k:'2026-11',total:1} ],{k:'2026-12',total:2}).length,2);
+eq(snapUpsert([{k:'2026-12',total:1}],{k:'2026-12',total:9})[0].total,9);
+// cedole/dividendi totali
+eq(incomeTotals([{kind:'coupon',d:'2026-03-01',amount:5000},{kind:'div',d:'2025-06-01',amount:3000},{kind:'buy',d:'2026-01-01',amount:999}],2026),{total:8000,year:5000});
+// scadenze ordinate, nominale
+eq(maturityList([{...posA,maturity:'2027-04-01',nominal:200000},{...posA,id:'b',maturity:'2026-01-01'}],'2026-12-31').length,1);
+// CSV posizioni round-trip con virgole italiane
+const parsed=invCsvParse('ticker;nome;tipo;bucket;gruppo;quote;investito\nXEON;Monetario;etf;casa;XEON;10,5;1500,00\nSWDA;World;etf;lungo;MSCI World;5;500\nRIGA ROTTA;;;;;abc;');
+eq(parsed.pos.length,2); eq(parsed.bad,1); eq(parsed.pos[0].shares,10.5);
+eq(parsed.pos[0].isin,'LU0290358497'); // ISIN noto completato
+eq(invCsvParse('foo;bar\n1;2'),null);
+eq(invCsvExport([posA],prices).includes('"XEON"'),true);
+
+// pacchetto patrimonio JSON: parse, validazione, prezzi cache, round-trip
+const packFixture={kind:'registro-cassa-investimenti',version:1,
+  pos:[{id:'x1',name:'Monetario esempio',ticker:'XEON',isin:'LU0290358497',kind:'etf',bucket:'casa',group:'XEON',shares:10,invested:150000,manualPrice:0,manualDate:'',maturity:'',nominal:0,coupon:0,color:'#f5a623'},
+       {id:'x2',name:'Bond esempio',ticker:'BTP28',isin:'',kind:'bond',bucket:'casa',group:'Bond',shares:20,invested:205000,manualPrice:101.2,manualDate:'2026-12-31',maturity:'2028-04-01',nominal:200000,coupon:3.5,color:'#3fa4f0'}],
+  manual:[{id:'m1',name:'Fondo pensione esempio',kind:'pensione',amount:900000,updated:'2026-12-31'},
+          {id:'m2',name:'Caparra esempio',kind:'credito',amount:100000,updated:'2026-12-31'}],
+  targets:{'MSCI World':83,'XEON':17},houseTarget:5500000,pacAmt:50000,
+  prices:{XEON:{p:151.28,d:'2026-12-31',src:'file patrimonio'}},
+  snaps:[{k:'2026-11',total:100,inv:90,liq:10,pens:0,cred:0,debt:0,at:'2026-11-30'},
+         {k:'2026-12',total:200,inv:180,liq:20,pens:0,cred:0,debt:0,at:'2026-12-31'},
+         {k:'2026-12',total:210,inv:190,liq:20,pens:0,cred:0,debt:0,at:'2026-12-31'}]};
+const pack=invPackParse(JSON.stringify(packFixture));
+eq(pack.error,undefined); eq(pack.summary.pos,2); eq(pack.summary.manual,2);
+eq(pack.summary.invValue,151280+202400); // XEON a prezzo importato + bond a manualPrice
+eq(pack.summary.pens,900000); eq(pack.summary.cred,100000);
+eq(pack.data.prices.XEON.p,151.28); eq(pack.data.priceSrc,'file patrimonio');
+eq(pack.data.snaps.length,2); eq(pack.data.snaps[1].total,210); // dedupe mese, ultimo vince
+eq(invPackParse('non json').error.includes('JSON'),true);
+eq(invPackParse('{"kind":"altro","version":1}').error.includes('non riconosciuto'),true);
+eq(invPackParse('{"kind":"registro-cassa-investimenti","version":2,"pos":[]}').error.includes('version 1'),true);
+eq(invPackParse('{"kind":"registro-cassa-investimenti","version":1,"pos":[],"manual":[]}').error.includes('vuoto'),true);
+eq(invPackParse(JSON.stringify({kind:'registro-cassa-investimenti',version:1,pos:[{shares:'abc'}]})).error.includes('posizioni'),true);
+eq(invSectionEmpty(invClean(null)),true); eq(invSectionEmpty(pack.data),false);
+// export simmetrico -> reimport identico nei totali
+const pack2=invPackParse(JSON.stringify(invPackExport(pack.data,'2026-12-31T00:00:00Z')));
+eq(pack2.summary,pack.summary); eq(pack2.data.targets,{'MSCI World':83,'XEON':17});
+eq(invPackSummary(pack.data).houseTarget,5500000);
+// liquidita' patrimonio: default conti, manuale separata (niente doppio conteggio)
+eq(invClean(null).liqMode,'conti'); eq(invClean({}).liqManual,0);
+eq(invClean({liqMode:'manuale',liqManual:426000}).liqMode,'manuale');
+eq(invClean({liqMode:'boh',liqManual:'x'}).liqMode,'conti');
+// caso utente: conti inclusi con dentro il valore investimenti (saldo alto),
+// pacchetto con liquidita' manuale piccola -> totale NON doppio
+const contiAlti=8000000; // 80.000 euro nei conti inclusi (fixture finta)
+eq(patLiq({liqMode:'conti',liqManual:426000},contiAlti),contiAlti);
+eq(patLiq({liqMode:'manuale',liqManual:426000},contiAlti),426000);
+const patMan=patrimonioCalc(patLiq({liqMode:'manuale',liqManual:426000},contiAlti),[posA],prices,
+  [{name:'P',kind:'pensione',amount:100000}],'manuale');
+eq(patMan.liq,426000); eq(patMan.liqMode,'manuale');
+eq(patMan.total,426000+160000+100000);
+// pacchetto con liquidita' manuale: summary con totale risultante
+const packLiq=invPackParse(JSON.stringify({...packFixture,liqMode:'manuale',liqManual:426000}));
+eq(packLiq.error,undefined); eq(packLiq.summary.liqMode,'manuale'); eq(packLiq.summary.liq,426000);
+eq(packLiq.summary.total,426000+packLiq.summary.invValue+900000+100000);
+eq(pack.summary.liqMode,'conti'); eq(pack.summary.total,null); // senza campo: conti, totale dai conti
+eq(invPackParse(JSON.stringify({...packFixture,liqMode:'boh'})).error.includes('liqMode'),true);
+eq(invPackParse(JSON.stringify({...packFixture,liqManual:'abc'})).error.includes('liqManual'),true);
+// export/import conserva modalita' e importo manuale
+const packLiq2=invPackParse(JSON.stringify(invPackExport(packLiq.data,'')));
+eq(packLiq2.data.liqMode,'manuale'); eq(packLiq2.data.liqManual,426000);
+eq(packLiq2.summary.total,packLiq.summary.total);
+// snapshot: liq secondo modalita' (manuale, non somma conti)
+const snapMan={k:'2026-12',total:patMan.total,inv:patMan.inv,liq:patMan.liq,pens:patMan.pens,cred:0,debt:0,at:'2026-12-31'};
+eq(snapUpsert([],snapMan)[0].liq,426000);
+eq(html.includes('Liquidità (manuale)')&&html.includes('non si sommano due volte'),true);
+// nomi UI: niente "secchio", Fondo casa / Fondo lungo termine
+eq(/secchio/i.test(html),false);
+eq(html.includes('Fondo casa')&&html.includes('Fondo lungo termine'),true);
+eq(html.includes('Fondi lungo termine'),false);
+// REGRESSIONE statistiche: movimento investimento NON e' entrata/spesa
+const invTx=[
+  {d:'2026-12-01',m:200000,t:'e',ac:'Banca',c:'Stipendio',s:'',n:'',to:''},
+  {d:'2026-12-02',m:50000,t:'i',ac:'Banca',c:'XEON',s:'buy',n:'',to:''},
+  {d:'2026-12-03',m:10000,t:'i',ac:'Banca',c:'BTP',s:'coupon',n:'',to:''},
+  {d:'2026-12-04',m:5000,t:'u',ac:'Banca',c:'Alimentari',s:'',n:'',to:''}];
+eq(sumEU(invTx),{e:200000,u:5000,net:195000});
+// ma muove il saldo conto: 2000 -500 acquisto +100 cedola -50 spesa
+eq(effOf(invTx,'Banca'),155000);
+// serie saldo coerente
+eq(balanceSeries(invTx,0,['Banca'],[{k:'2026-12',end:'2026-12-31'}])[0].v,155000);
+// heatmap spese non inquinata dall'acquisto
+eq(heatDays(invTx,2026,12,31)[1],0); eq(heatDays(invTx,2026,12,31)[3],5000);
+// home layout: card patrimonio presente, vecchi layout la ricevono in coda
+eq(homeLayoutClean(null).order.includes('patrimonio'),true);
+eq(homeLayoutClean({order:['recenti'],hidden:[]}).order.includes('patrimonio'),true);
+
 console.log(`OK: ${n} test passati`);
+
+// --- parser Teleborsa (fixture finte, offline) ---
+const { parseTeleborsaPrice, parseItNumber, saneBondPrice, BONDS } =
+  await import('../tools/fetch-prices.mjs');
+eq(Object.keys(BONDS),['BTP28','BUND29','FRA29','ROM27']);
+eq(parseItNumber('100,17'),100.17); eq(parseItNumber('1.234,56'),1234.56);
+eq(parseItNumber('100.17'),100.17); eq(parseItNumber('abc'),null);
+eq(saneBondPrice(100.17,100.15),true); eq(saneBondPrice(39,100),false);
+eq(saneBondPrice(161,null),false); eq(saneBondPrice(120,100),false); // +20% sospetto
+eq(parseTeleborsaPrice('<script type="application/ld+json">{"@type":"Product","offers":{"price":"100,17"}}</script>',100).p,100.17);
+eq(parseTeleborsaPrice('<meta property="product:price:amount" content="94,33">',94).via,'meta');
+eq(parseTeleborsaPrice('<script>window.x={"lastPrice":90.10,"variazione":0.5}</script>',90).p,90.1);
+eq(parseTeleborsaPrice('<div data-price="99,72"></div>',99).p,99.72);
+eq(parseTeleborsaPrice('<table><tr><td>Ultimo prezzo</td><td><b>100,17</b></td></tr><tr><td>Variazione</td><td>+0,01%</td></tr></table>',100).p,100.17);
+eq(parseTeleborsaPrice('<div>Quotazione</div><span>94,330</span>',94).p,94.33);
+eq(parseTeleborsaPrice('<span class="quotazione-valore">90,10</span>',90).p,90.1);
+// sospetti/rifiuti: fuori range, salto >10%, nessuna etichetta prezzo
+eq(parseTeleborsaPrice('<div>Ultimo prezzo</div><span>1.788,00</span>',100),null);
+eq(parseTeleborsaPrice('<div>Ultimo prezzo</div><span>125,00</span>',100),null);
+eq(parseTeleborsaPrice('<div>Rendimento 3,40% Cedola 1,70</div>',100),null);
+eq(parseTeleborsaPrice('',100),null); eq(parseTeleborsaPrice(null,100),null);
+// senza precedente noto: solo range 40-160
+eq(parseTeleborsaPrice('<div>Chiusura</div><span>99,72</span>',null).p,99.72);

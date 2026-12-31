@@ -34,6 +34,8 @@ public class QuickAddWidget extends AppWidgetProvider {
         String monthSpend = prefs.getString("monthSpend", "—");
         String monthLabel = prefs.getString("monthLabel", "");
         String spark = prefs.getString("spark", "");
+        String patrimonio = prefs.getString("patrimonio", "");
+        String patVar = prefs.getString("patVar", "");
         boolean clear = "trasparente".equals(prefs.getString("bg", "petrolio"));
         for (int id : ids) {
             Intent open = new Intent(Intent.ACTION_MAIN);
@@ -56,6 +58,14 @@ public class QuickAddWidget extends AppWidgetProvider {
             views.setTextViewText(R.id.widget_spend,
                     (monthLabel == null || monthLabel.isEmpty() ? "Spese del mese" : "Spese di " + monthLabel)
                             + "  ·  " + monthSpend);
+            if (patrimonio != null && !patrimonio.isEmpty()) {
+                views.setTextViewText(R.id.widget_patrimonio,
+                        "Patrimonio  " + patrimonio
+                                + (patVar == null || patVar.isEmpty() ? "" : "  ·  " + patVar));
+                views.setViewVisibility(R.id.widget_patrimonio, android.view.View.VISIBLE);
+            } else {
+                views.setViewVisibility(R.id.widget_patrimonio, android.view.View.GONE);
+            }
             views.setOnClickPendingIntent(R.id.widget_top, pOpen);
             views.setOnClickPendingIntent(R.id.widget_in, addIntent(context, id * 3, "registrocassa://add?t=e"));
             views.setOnClickPendingIntent(R.id.widget_open, pOpen);
