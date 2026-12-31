@@ -16,7 +16,7 @@ const rec = html.match(/function occ\(r,i\)\{[\s\S]*?\n\}\nfunction recDue[\s\S]
 const api = new Function(pure + helpers + rec +
   ';return {parseNum,parseDate,parseCSV,parse1Money,effOf,accountsFrom,evalExpr,recDue,recNext,addMonths,monthsBetween,addDays,daysBetween,' +
   'sumEU,amtFitPx,sameDaysWindow,spendCompare,forecastCalc,heatDays,weekdayAvg,catDeltas,balanceSeries,tplClean,parseReleaseBuild,releaseNotes,' +
-  'encryptBackup,decryptBackup,isEncBackup,normLook,homeLayoutClean,swipeAction,scrubIndex,seasonHue,sheetScrollKeep,invClean,posPrice,priceSrcLabel,posValue,posPMC,posGain,invTotals,patrimonioCalc,patLiq,applyBuy,applySell,pacSuggest,snapUpsert,incomeTotals,maturityList,invCsvParse,invCsvExport,invPackParse,invPackExport,invPackSummary,invSectionEmpty};')();
+  'encryptBackup,decryptBackup,isEncBackup,normLook,homeLayoutClean,swipeAction,scrubIndex,seasonHue,sheetScrollKeep,invClean,posPrice,priceSrcLabel,posValue,posPMC,posGain,posSortList,POS_SORTS,invTotals,patrimonioCalc,patLiq,applyBuy,applySell,pacSuggest,snapUpsert,incomeTotals,maturityList,invCsvParse,invCsvExport,invPackParse,invPackExport,invPackSummary,invSectionEmpty};')();
 const { addDays, daysBetween, parseNum, parseDate, parseCSV, parse1Money, effOf, accountsFrom, evalExpr, recDue, recNext,
   sumEU, amtFitPx, sameDaysWindow, spendCompare, forecastCalc, heatDays, weekdayAvg, catDeltas, balanceSeries, tplClean,
   parseReleaseBuild, releaseNotes, encryptBackup, decryptBackup, isEncBackup,
@@ -310,7 +310,7 @@ eq(html.includes("setTimeout(()=>v.classList.remove('anim','tabin'),520)"),true)
 eq(html.includes('#view.anim .donut svg'),true);     // donut non riparte a ogni re-render
 
 // --- investimenti / patrimonio ---
-const { invClean, posPrice, priceSrcLabel, posValue, posPMC, posGain, invTotals, patrimonioCalc, patLiq, applyBuy,
+const { invClean, posPrice, priceSrcLabel, posValue, posPMC, posGain, posSortList, POS_SORTS, invTotals, patrimonioCalc, patLiq, applyBuy,
   applySell, pacSuggest, snapUpsert, incomeTotals, maturityList, invCsvParse, invCsvExport, invPackParse, invPackExport, invPackSummary, invSectionEmpty } = api;
 // migrazione: backup vecchio senza inv -> sezione vuota, niente crash
 eq(invClean(undefined).pos, []); eq(invClean(null).pacAmt, 50000);
@@ -443,7 +443,6 @@ eq(heatDays(invTx,2026,12,31)[1],0); eq(heatDays(invTx,2026,12,31)[3],5000);
 eq(homeLayoutClean(null).order.includes('patrimonio'),true);
 eq(homeLayoutClean({order:['recenti'],hidden:[]}).order.includes('patrimonio'),true);
 
-console.log(`OK: ${n} test passati`);
 
 // --- parser Teleborsa (fixture finte, offline) ---
 const { parseTeleborsaPrice, parseItNumber, saneBondPrice, BONDS } =
@@ -467,3 +466,47 @@ eq(parseTeleborsaPrice('<div>Rendimento 3,40% Cedola 1,70</div>',100),null);
 eq(parseTeleborsaPrice('',100),null); eq(parseTeleborsaPrice(null,100),null);
 // senza precedente noto: solo range 40-160
 eq(parseTeleborsaPrice('<div>Chiusura</div><span>99,72</span>',null).p,99.72);
+
+// --- donut Categorie: importi dentro il cerchio interno (~106px a 390px) ---
+// riferimenti fit reali: principale base 23 ref 6.8, secondario base 15 ref 7.2
+eq(amtFitPx('1.661,47 €',23,6.8),15.5);
+eq(amtFitPx('3.809,39 €',23,6.8),15.5);
+eq(amtFitPx('123.456,78 €',23,6.8),13);
+eq(amtFitPx('1.234.567,89 €',23,6.8),11);
+eq(amtFitPx('1.661,47 €',15,7.2),10.5+0.5); // min 11
+eq(amtFitPx('123.456,78 €',15,7.2),11);
+eq(html.includes('fitFs(fmtE(tot),23,6.8)')&&html.includes('fitFs(fmtE(oth),15,7.2)'),true);
+eq(html.includes('-webkit-line-clamp:2'),true); // nomi categoria su due righe, niente ellipsis
+
+// --- ordinamento posizioni Patrimonio ---
+eq(Object.keys(POS_SORTS),['valore','tipo','nome','guadagno']);
+eq(invClean(null).posSort,'valore');
+eq(invClean({posSort:'tipo'}).posSort,'tipo');
+eq(invClean({posSort:'boh'}).posSort,'valore');
+const mkPos=(ticker,kind,shares,invested,price)=>({id:ticker,name:ticker+' esempio',ticker,isin:'',kind,
+  bucket:kind==='bond'?'casa':'lungo',group:ticker,shares,invested,manualPrice:price,manualDate:'2026-12-31',
+  maturity:'',nominal:0,coupon:0,color:'#000000'});
+const sortPos=[mkPos('BTP28','bond',20,190000,100),mkPos('XEON','etf',10,150000,160),
+  mkPos('AEEM','etf',100,50000,7),mkPos('BUND29','bond',30,280000,95),mkPos('ALT1','altro',5,40000,100)];
+const tickers=g=>g.items.map(p=>p.ticker);
+// valore: decrescente unico elenco
+eq(posSortList(sortPos,{},'valore').map(g=>g.head),['']);
+eq(tickers(posSortList(sortPos,{},'valore')[0]),['BUND29','BTP28','XEON','AEEM','ALT1']);
+// tipo: ETF poi Bond poi Altro, dentro per valore, con intestazioni
+const byTipo=posSortList(sortPos,{},'tipo');
+eq(byTipo.map(g=>g.head),['ETF','Bond','Altro']);
+eq(byTipo.map(tickers),[['XEON','AEEM'],['BUND29','BTP28'],['ALT1']]);
+// nome A-Z
+eq(tickers(posSortList(sortPos,{},'nome')[0]),['AEEM','ALT1','BTP28','BUND29','XEON']);
+// guadagno %: XEON +6,7%, AEEM +40%, BTP +5,3%, BUND +1,8%, ALT +25%
+eq(tickers(posSortList(sortPos,{},'guadagno')[0]),['AEEM','ALT1','XEON','BTP28','BUND29']);
+// modo ignoto = valore; lista vuota senza gruppi vuoti in tipo
+eq(tickers(posSortList(sortPos,{},'boh')[0]),tickers(posSortList(sortPos,{},'valore')[0]));
+eq(posSortList([],{},'tipo'),[]);
+eq(posSortList([mkPos('XEON','etf',1,100,100)],{},'tipo').map(g=>g.head),['ETF']);
+// scelta ricordata: pacchetto export/import conserva posSort (backup meta.inv idem)
+const packSort=invPackParse(JSON.stringify({...packFixture,posSort:'tipo'}));
+eq(packSort.data.posSort,'tipo');
+eq(invPackParse(JSON.stringify(invPackExport(packSort.data,''))).data.posSort,'tipo');
+eq(html.includes('data-act="invsort"')&&html.includes('Ordina posizioni'),true);
+console.log(`OK: ${n} test passati`);

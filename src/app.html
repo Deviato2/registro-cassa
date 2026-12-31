@@ -797,6 +797,23 @@ html[data-text="l"] .nb{font-size:10px}
   #view.tabin,#view.anim .donut svg,#view.anim .wdrow .bar i,#view.anim .cmpbar .cb2 i,#view.anim .rc .rb i,#view.anim .hbar i,#toast.saved{animation:none}
   .num,.hv,.hv2,.dv,.ds,.bigv{transition:none}
 }
+/* audit 390px: nomi interi su due righe, donut dentro il cerchio, tocco comodo */
+.cn{white-space:normal;text-overflow:clip;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  font-size:13.5px;line-height:1.12;height:2.24em;text-align:center;overflow-wrap:anywhere}
+.rc .rn{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.2}
+.tpl{width:152px}
+.dcenter{inset:19%;padding:0 2px}
+.dv,.ds{letter-spacing:-.03em;max-width:100%}
+.acard .an{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.2}
+.tpl b,.tpl span{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.25}
+.nextrow .grow b{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.panels>*{min-width:0}
+.panel{min-width:0;overflow:hidden}
+.panel b{font-size:clamp(19px,5.6vw,30px);overflow-wrap:anywhere}
+.sec2 button{min-height:40px;padding:8px 6px}
+.poshead{margin:14px 2px 8px;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ink2)}
+.posseg{margin:0 0 12px}
+.posseg button{min-height:42px;font-size:14px}
 </style>
 
 <div class="top"><div class="app" id="hdr"></div></div>
@@ -1180,7 +1197,7 @@ function seasonHue(m){
 const INV_TICKERS={XEON:'XEON.MI',SWDA:'SWDA.MI',SWRD:'SWRD.MI',AEEM:'AEEM.MI',ZPRV:'ZPRV.DE',ZPRX:'ZPRX.DE'};
 const INV_ISIN={XEON:'LU0290358497',SWDA:'IE00B4L5Y983',SWRD:'IE00BFY0GT14',AEEM:'LU1681045370',ZPRV:'IE00BSPLC413',ZPRX:'IE00BSPLC298',BTP28:'IT0005521981',BUND29:'DE0001102465',FRA29:'FR0013451507',ROM27:'XS1599193403'};
 function invClean(o){
-  const d={pos:[],ops:[],manual:[],snaps:[],targets:{},houseTarget:0,pacAmt:50000,prices:{},priceAt:'',priceSrc:'',liqMode:'conti',liqManual:0};
+  const d={pos:[],ops:[],manual:[],snaps:[],targets:{},houseTarget:0,pacAmt:50000,prices:{},priceAt:'',priceSrc:'',liqMode:'conti',liqManual:0,posSort:'valore'};
   if(!o||typeof o!=='object')return d;
   const num=(v,fb)=>{const n=+v;return isFinite(n)?n:(fb||0)};
   d.pos=(Array.isArray(o.pos)?o.pos:[]).filter(p=>p&&typeof p==='object').map(p=>({
@@ -1227,6 +1244,7 @@ function invClean(o){
      degli investimenti e non deve sommarlo due volte */
   d.liqMode=o.liqMode==='manuale'?'manuale':'conti';
   d.liqManual=Math.round(num(o.liqManual));
+  d.posSort=['valore','tipo','nome','guadagno'].includes(o.posSort)?o.posSort:'valore';
   return d;
 }
 /* prezzo corrente posizione: vince il piu' recente tra cache automatica
@@ -1250,6 +1268,25 @@ function priceSrcLabel(q){
 function posValue(p,prices){const q=posPrice(p,prices);return Math.round(p.shares*q.p*100)}
 function posPMC(p){return p.shares>0?p.invested/100/p.shares:0}
 function posGain(p,prices){const v=posValue(p,prices);return {value:v,gain:v-p.invested,pct:p.invested>0?(v-p.invested)/p.invested:0}}
+/* Ordinamento posizioni Patrimonio. 'tipo' raggruppa ETF/Bond/Altro con
+   intestazioni; gli altri modi sono elenchi unici. Dentro ogni gruppo o
+   elenco il criterio secondario e' sempre il valore decrescente. */
+const POS_SORTS={valore:'Valore',tipo:'Tipo',nome:'Nome',guadagno:'Guadagno'};
+function posSortList(pos,prices,mode){
+  const val=p=>posValue(p,prices);
+  const byVal=(a,b)=>val(b)-val(a)||String(a.ticker||a.name).localeCompare(String(b.ticker||b.name),'it');
+  const list=(pos||[]).slice();
+  if(mode==='tipo'){
+    const heads={etf:'ETF',bond:'Bond',altro:'Altro'};
+    return ['etf','bond','altro'].map(k=>({head:heads[k],items:list.filter(p=>p.kind===k).sort(byVal)}))
+      .filter(g=>g.items.length);
+  }
+  if(mode==='nome')list.sort((a,b)=>String(a.ticker||a.name).localeCompare(String(b.ticker||b.name),'it')||byVal(a,b));
+  else if(mode==='guadagno')list.sort((a,b)=>{const ga=posGain(a,prices),gb=posGain(b,prices);
+    return gb.pct-ga.pct||gb.gain-ga.gain||byVal(a,b)});
+  else list.sort(byVal);
+  return [{head:'',items:list}];
+}
 function invTotals(pos,prices){
   let value=0,invested=0,lungo=0,casa=0;
   for(const p of pos){const v=posValue(p,prices);value+=v;invested+=p.invested;
@@ -1426,7 +1463,7 @@ function invPackExport(d,exportedAt){
   const c=invClean(d);
   return {kind:INV_PACK_KIND,version:1,exportedAt:exportedAt||'',
     pos:c.pos,ops:c.ops,manual:c.manual,targets:c.targets,
-    houseTarget:c.houseTarget,pacAmt:c.pacAmt,liqMode:c.liqMode,liqManual:c.liqManual,prices:c.prices,
+    houseTarget:c.houseTarget,pacAmt:c.pacAmt,liqMode:c.liqMode,liqManual:c.liqManual,posSort:c.posSort,prices:c.prices,
     priceAt:c.priceAt,priceSrc:c.priceSrc,snaps:c.snaps};
 }
 function invSectionEmpty(d){
@@ -1898,7 +1935,7 @@ function vCat(v){
     const a=own[it.c.name]||0;
     return `<button class="cb${a?' on':''}" data-act="newtx" data-c="${esc(it.c.name)}" style="--c:${it.c.color};grid-row:${r};grid-column:${cl}"><span class="cn">${esc(it.c.name)}</span><span class="cc">${ic(catIcon(it.c),27)}</span><span class="cv num"${fitA(fmtE(a),15.5,8.6)}>${smallM(a?fmt(a):'0')}</span></button>`;
   }).join('');
-  v.innerHTML=`<div class="cgrid"><div class="donut">${donut(cats,own,tot)}<button class="dcenter" data-act="ctype" aria-label="Passa a ${t==='u'?'entrate':'spese'}"><span class="dl">${t==='u'?'Spese':'Entrate'}</span><span class="dv num" style="color:var(--${t==='u'?'neg':'pos'});${fitFs(fmtE(tot),23,12)}">${fmtE(tot)}</span><span class="ds num" style="color:var(--${t==='u'?'pos':'neg'});${fitFs(fmtE(oth),16,11.5)}">${fmtE(oth)}</span></button></div>${cells}</div>`;
+  v.innerHTML=`<div class="cgrid"><div class="donut">${donut(cats,own,tot)}<button class="dcenter" data-act="ctype" aria-label="Passa a ${t==='u'?'entrate':'spese'}"><span class="dl">${t==='u'?'Spese':'Entrate'}</span><span class="dv num" style="color:var(--${t==='u'?'neg':'pos'});${fitFs(fmtE(tot),23,6.8)}">${fmtE(tot)}</span><span class="ds num" style="color:var(--${t==='u'?'pos':'neg'});${fitFs(fmtE(oth),15,7.2)}">${fmtE(oth)}</span></button></div>${cells}</div>`;
 }
 
 /* ---------- movimenti ---------- */
@@ -2307,7 +2344,7 @@ function sAdd(){
     ${(()=>{const t=recentTags();return t.length?`<div class="chips" style="padding:0 16px 8px">${t.map(g=>`<button class="sc" style="--c:#8a8fa8;font-size:14px;padding:5px 12px" data-act="addtag" data-v="${esc(g)}">${esc(g)}</button>`).join('')}</div>`:''})()}
     <div class="pad">${kh}</div>
     <div class="dlab" id="dlab">${longDate(A.d)}</div>
-    ${!A.id&&A.t!=='t'?`<div class="row" style="justify-content:center;margin-top:8px"><button class="del" style="margin:0;color:var(--ink)" data-act="tplfromadd">${ic('tpl',16)} Salva come modello rapido</button></div>`:''}
+    ${!A.id&&A.t!=='t'?`<div class="row" style="justify-content:center;margin-top:8px"><button class="del" style="margin:0;color:var(--ink);min-height:40px;padding:8px 10px" data-act="tplfromadd">${ic('tpl',16)} Salva come modello rapido</button></div>`:''}
     ${A.id?`<div class="row" style="justify-content:center;gap:28px;margin-top:8px"><button class="del" style="margin:0;color:var(--ink)" data-act="dupopen">Duplica\u2026</button><button class="del" style="margin:0" data-act="deltx">${S.confirm==='del'?'Tocca ancora per eliminare':'Elimina movimento'}</button></div>`:''}</div>`;
 }
 function buzz(){try{if(window.RCNative&&window.RCNative.haptic)window.RCNative.haptic();else if(navigator.vibrate)navigator.vibrate(20)}catch(e){}}
@@ -3253,7 +3290,7 @@ function vHome(v){
       <p class="small" style="margin:4px 0 0">${cmpNote}</p></section>`,
     previsione:`<section class="card"><h3>Previsione fine mese</h3>
       <div class="bigv num ${F.fc.projBalance<0?'neg':''}"${fitA(fmtE(F.fc.projBalance),30,8)}>${fmtE(F.fc.projBalance)}</div>
-      <p class="small" style="margin:4px 0 0">Saldo previsto il ${+F.r.to.slice(8)} ${MESI[+F.r.to.slice(5,7)-1]}. <button data-act="fcinfo" style="color:var(--accent);font-weight:600">Come è calcolata</button></p></section>`,
+      <p class="small" style="margin:4px 0 0">Saldo previsto il ${+F.r.to.slice(8)} ${MESI[+F.r.to.slice(5,7)-1]}. <button data-act="fcinfo" style="color:var(--accent);font-weight:600;padding:8px 4px;margin:-8px 0">Come è calcolata</button></p></section>`,
     patrimonio:(()=>{const I=inv();if(!I.pos.length&&!I.manual.length)return `<section class="card"><h3>Patrimonio</h3><p class="small" style="margin:4px 0 8px">Investimenti, pensione e totale complessivo in una vista.</p><button class="btn sm pri" data-act="tab" data-v="pat">Apri Patrimonio</button></section>`;
       const P=patNow(),vm=patVar(1);
       return `<button class="card" data-act="tab" data-v="pat" style="width:100%;text-align:left"><h3>Patrimonio totale</h3>
@@ -3486,7 +3523,7 @@ function allocBar(rows,total){
 }
 function vPat(v){
   const I=inv(),P=patNow(),vm=patVar(1),vy=patVar(12);
-  const pos=I.pos.slice().sort((a,b)=>posValue(b,I.prices)-posValue(a,I.prices));
+  const posGroups=posSortList(I.pos,I.prices,I.posSort);
   const mat=maturityList(I.pos,TODAY).slice(0,4);
   const inc=incomeTotals(I.ops,NOW.getFullYear());
   const house=I.houseTarget>0?Math.min(100,P.casa/I.houseTarget*100):0;
@@ -3521,12 +3558,13 @@ function vPat(v){
     <div class="gbar"><i style="width:${house}%"></i></div>
     <p class="small" style="margin:4px 0 0">${house.toFixed(0)}% dell’obiettivo ${fmtE(I.houseTarget)}${P.casa<I.houseTarget?' · mancano '+fmtE(I.houseTarget-P.casa):' · obiettivo raggiunto'}</p></section>`:''}
   <div class="sec2"><h3>Posizioni</h3><button data-act="invnewpos">Nuova</button></div>
-  ${pos.length?pos.map(p=>{const g=posGain(p,I.prices),q=posPrice(p,I.prices);
+  ${I.pos.length?`<div class="seg posseg" role="group" aria-label="Ordina posizioni">${Object.entries(POS_SORTS).map(([k,l])=>`<button data-act="invsort" data-v="${k}" aria-pressed="${I.posSort===k}">${l}</button>`).join('')}</div>`:''}
+  ${I.pos.length?posGroups.map(gr=>`${gr.head?`<div class="poshead">${gr.head}</div>`:''}${gr.items.map(p=>{const g=posGain(p,I.prices),q=posPrice(p,I.prices);
     return `<button class="acard" data-act="invpos" data-id="${esc(p.id)}"><span class="ico" style="--c:${p.color}">${ic(p.kind==='bond'?'bank':'chart',24)}</span>
     <span class="an">${esc(p.ticker||p.name)} <span class="small" style="font-size:11px">${esc(p.bucket==='casa'?'Fondo casa':'Fondo lungo termine')}</span></span>
     <span class="ab num"${fitA(fmtE(g.value),21,11)}>${fmtE(g.value)}</span>
     <span class="as num">${p.shares.toLocaleString('it-IT',{maximumFractionDigits:4})} quote${q.p?' · '+q.p.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:4})+' € · '+esc(priceSrcLabel(q))+(q.d?' '+dShort(q.d):''):' · prezzo mancante'}</span>
-    <span class="as num ${g.gain>=0?'pos':'neg'}" style="text-align:right">${signE(g.gain)} (${pctFmt(g.pct)})</span></button>`}).join('')
+    <span class="as num ${g.gain>=0?'pos':'neg'}" style="text-align:right">${signE(g.gain)} (${pctFmt(g.pct)})</span></button>`}).join('')}`).join('')
     :emptyHtml('Nessuna posizione','Importa le tue posizioni o creane una: i dati restano solo su questo telefono.')}
   <div class="row" style="margin:12px 0">
     <button class="btn" data-act="invpac">PAC e obiettivi</button>
@@ -4144,6 +4182,7 @@ document.addEventListener('click',async e=>{
     case 'gq':S.gq=!S.gq;S.shown=150;render();break;
     case 'sort':S.sheet='sort';renderSheet();break;
     case 'sortset':S.sort=v;S.shown=150;S.sheet=null;renderSheet();render();break;
+    case 'invsort':if(POS_SORTS[v]){inv().posSort=v;render();await persistMeta()}break;
     case 'xp':S.xpText='';S.sheet='xp';renderSheet();break;
     case 'xpgo':await xpDo(v);break;
     case 'ctrend':S.ct={t:b.dataset.t,n:v,r:'12'};S.sheet='ctrend';renderSheet();break;
