@@ -1,0 +1,78 @@
+# Registro Cassa – app Android
+
+Registro di cassa personale per telefono: conti, categorie, movimenti,
+ricorrenti, obiettivi, analisi e backup. Funziona senza internet e i dati
+restano sul telefono, dentro l'app. **In questo repository non c'è nessun
+dato personale**: solo il codice.
+
+## Installazione e aggiornamenti
+
+- L'APK si scarica dalla release
+  [`apk-latest`](https://github.com/Deviato2/registro-cassa/releases/tag/apk-latest)
+  (`Registro-Cassa.apk`) e si installa sopra la versione già presente:
+  i dati restano, perché la firma è sempre la stessa.
+- Dalla build con gli aggiornamenti in-app, le nuove versioni arrivano con
+  un avviso dentro l'app (banner con le novità, download e conferma di
+  installazione di Android). Il controllo manuale è in
+  Impostazioni → Controlla aggiornamenti.
+- Il repository è pubblico perché l'app, senza login, deve poter leggere
+  la release per accorgersi degli aggiornamenti. Il codice è pubblico,
+  i dati no: vivono solo sul telefono.
+
+## Cosa fa
+
+- **Home**: saldo totale, entrate/spese/risparmio del mese, confronto col
+  mese scorso, previsione di fine mese (con spiegazione del calcolo),
+  modelli rapidi da un tocco, prossime scadenze, ultimi movimenti.
+- **Conti, Categorie, Movimenti, Analisi**: saldi, donut per categoria,
+  ricerca e filtri, andamento del saldo, calendario-heatmap delle spese,
+  giorni della settimana, categorie in crescita/calo, anno su anno,
+  confronto tra periodi, andamento del patrimonio, riepilogo per la
+  dichiarazione.
+- **Strumenti**: movimenti ricorrenti (anche con importo variabile da
+  controllare), obiettivi di risparmio, modelli rapidi, duplica movimento,
+  tag nelle note, esportazione CSV/PDF.
+- **Privacy**: occhio per nascondere gli importi, blocco all'apertura con
+  PIN e/o impronta (opzionale, spento di default), schermata oscurata
+  nelle app recenti (opzione separata: blocca anche gli screenshot),
+  importi nascosti nel widget.
+- **Widget Home**: saldo totale, spese del mese e pulsanti per nuova
+  entrata / apri app / nuova spesa. Si aggiorna a ogni salvataggio.
+- **Backup**: automatici nella memoria dell'app, copia in
+  `Documenti/RegistroCassa`, export CSV (formato 1Money) e JSON completo,
+  **backup cifrato con password** (AES-GCM, chiave derivata con PBKDF2).
+  Import da CSV 1Money, JSON e backup cifrato, con copia di sicurezza
+  automatica prima di ogni operazione distruttiva.
+
+## Dati e sicurezza
+
+- Dati in **IndexedDB** (con copia secondaria in localStorage e migrazione
+  verificata dalle versioni vecchie). Se un salvataggio fallisce, l'app lo
+  segnala subito.
+- La chiave di firma **non sta nel repository**: arriva dai GitHub Secrets
+  (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+  `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) ed è la stessa chiave
+  storica, così gli aggiornamenti si installano sopra senza perdere dati.
+  Se un Secret manca, la build si ferma invece di firmare con altro.
+- I Secrets non si possono rileggere: conviene tenere una copia privata di
+  chiave e password in un password manager. Se si perdessero repository e
+  Secrets insieme, non si potrebbero più pubblicare aggiornamenti
+  installabili sopra l'app attuale.
+
+## Sviluppo
+
+- Capacitor 8, app in un unico file `src/app.html`, ponte nativo in
+  `src/native.js`, plugin Android in
+  `android/app/src/main/java/it/registrocassa/app/`
+  (aggiornamenti, privacy/biometria, widget).
+- `npm ci`, `npm test` (test delle funzioni critiche), `node build.mjs`
+  prepara `www/`, `npx cap sync android` sincronizza il progetto Android.
+- Id app `it.registrocassa.app`. Non cambiare `server.androidScheme` in
+  `capacitor.config.json`: i dati salvati sono legati a quell'indirizzo.
+- Build su GitHub Actions (`.github/workflows/build-apk.yml`): push su
+  `main` compila, testa e pubblica nella release rolling `apk-latest`
+  con build `100 + run_number` (offset necessario dopo la ricreazione
+  pulita del repository del 31/12/2026); i branch `migliorie-*` producono
+  solo un artifact di prova.
+- Le novità mostrate nel banner di aggiornamento stanno nelle note della
+  release, generate dal workflow: aggiornarle lì a ogni release.

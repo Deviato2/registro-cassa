@@ -1,0 +1,145 @@
+name: Build APK Registro Cassa
+
+# Push su main: build + pubblicazione nella release rolling apk-latest
+# (è quella che l'app interroga per gli aggiornamenti in-app).
+# Push su un branch migliorie-*: build di prova, solo artifact,
+# la release buona non viene toccata.
+# Build = 100 + run_number: il repository è stato ricreato pulito e
+# pubblico il 2026-12-31 e il run_number è ripartito da 1; l'offset
+# tiene il versionCode sopra le build del vecchio repo privato
+# (ultima: 15), così l'APK si installa sopra senza perdere i dati.
+on:
+  push:
+    branches: [main, 'migliorie-*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Numero di build (offset +100)
+        run: echo "BUILD=$((100 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Java 21 (Capacitor 8)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Installa piattaforma Android 36 (Capacitor 8)
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort | tail -1)
+          echo "sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Installa dipendenze
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+      - name: Prepara www e sincronizza Capacitor
+        run: |
+          node build.mjs
+          npx cap sync android
+
+      # La chiave di firma NON sta nel repository: arriva dai GitHub
+      # Secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+      # ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) ed è la stessa chiave
+      # storica, così l'APK si installa sopra quello attuale senza
+      # perdere i dati. Se manca anche un solo Secret la build si
+      # ferma qui: niente APK firmato con una chiave diversa.
+      - name: Prepara chiave di firma dai Secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for v in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then
+              echo "::error::Secret $v mancante: crearlo in Settings > Secrets and variables > Actions"
+              exit 1
+            fi
+          done
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > "$RUNNER_TEMP/rc.keystore"
+          chmod 600 "$RUNNER_TEMP/rc.keystore"
+          if [ ! -s "$RUNNER_TEMP/rc.keystore" ]; then
+            echo "::error::Keystore ricostruito vuoto (Secret ANDROID_KEYSTORE_BASE64 non valido?)"
+            exit 1
+          fi
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/rc.keystore" >> "$GITHUB_ENV"
+          echo "Chiave di firma ricostruita dai Secrets (stessa chiave di sempre)."
+
+      - name: Compila APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION_CODE: ${{ env.BUILD }}
+          VERSION_NAME: 2.0.${{ env.BUILD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Rinomina APK e verifica firma
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk Registro-Cassa.apk
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs Registro-Cassa.apk | grep -i "SHA-256" || true
+          ls -lh Registro-Cassa.apk
+
+      - name: Carica artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Registro-Cassa-APK
+          path: Registro-Cassa.apk
+          if-no-files-found: error
+
+      # Release scorrevole "apk-latest": un solo link fisso e la fonte
+      # degli aggiornamenti in-app. Il titolo contiene "build N" e le
+      # note "build: N" + "Novità:": l'app li legge per il banner.
+      # Pubblicata solo da main.
+      - name: Pubblica su release apk-latest
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITLE="Registro Cassa - APK (build $BUILD)"
+          NOTES="build: $BUILD
+
+          Novità:
+          - Home nuova con saldo, confronto col mese scorso e previsione fine mese
+          - Modelli rapidi da un tocco e grafici nuovi in Analisi
+          - Widget con saldo e spese del mese, privacy con PIN e impronta
+          - Backup cifrato con password e aggiornamenti automatici in app
+
+          APK Android di Registro Cassa. Scarica Registro-Cassa.apk e installalo sopra la versione attuale: i dati restano. Dalle prossime versioni l'aggiornamento arriva con un avviso dentro l'app."
+          if gh release view apk-latest >/dev/null 2>&1; then
+            gh release upload apk-latest Registro-Cassa.apk --clobber
+            gh release edit apk-latest --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create apk-latest Registro-Cassa.apk \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --target "$GITHUB_SHA" \
+              --latest
+          fi

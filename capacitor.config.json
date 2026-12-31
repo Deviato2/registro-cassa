@@ -1,0 +1,8 @@
+{
+  "appId": "it.registrocassa.app",
+  "appName": "Registro Cassa",
+  "webDir": "www",
+  "backgroundColor": "#121214",
+  "server": { "androidScheme": "https" },
+  "plugins": { "LocalNotifications": { "smallIcon": "ic_stat_rc", "iconColor": "#1FA2B8" } }
+}

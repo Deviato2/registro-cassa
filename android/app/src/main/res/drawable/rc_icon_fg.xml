@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Primo piano icona: barre in crescita + moneta dorata con segno euro stilizzato.
+     Zona sicura adaptive icon: contenuti entro 33..75 circa, moneta a cavallo. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- barre -->
+    <path android:fillColor="#F4F2EC" android:fillAlpha="0.92"
+        android:pathData="M30,78v-14a3,3 0 0 1 3,-3h6a3,3 0 0 1 3,3v14a3,3 0 0 1 -3,3h-6a3,3 0 0 1 -3,-3z" />
+    <path android:fillColor="#2FD08C"
+        android:pathData="M46,78V52a3,3 0 0 1 3,-3h6a3,3 0 0 1 3,3v26a3,3 0 0 1 -3,3h-6a3,3 0 0 1 -3,-3z" />
+    <path android:fillColor="#17B978"
+        android:pathData="M62,78V42a3,3 0 0 1 3,-3h6a3,3 0 0 1 3,3v36a3,3 0 0 1 -3,3h-6a3,3 0 0 1 -3,-3z" />
+    <!-- linea di tendenza -->
+    <path
+        android:strokeColor="#FBC531"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M30,58 L47,47 L60,52 L76,34" />
+    <path
+        android:strokeColor="#FBC531"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M65,33 L76,33 L76,44" />
+    <!-- base -->
+    <path android:fillColor="#F4F2EC" android:fillAlpha="0.55"
+        android:pathData="M27,84h54a2,2 0 0 1 2,2v0a2,2 0 0 1 -2,2h-54a2,2 0 0 1 -2,-2v0a2,2 0 0 1 2,-2z" />
+</vector>

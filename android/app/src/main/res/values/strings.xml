@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Registro Cassa</string>
+    <string name="title_activity_main">Registro Cassa</string>
+    <string name="package_name">it.registrocassa.app</string>
+    <string name="custom_url_scheme">it.registrocassa.app</string>
+    <string name="widget_label">Registro Cassa</string>
+    <string name="widget_description">Saldo, spese del mese e inserimento rapido</string>
+    <string name="widget_in_desc">Nuova entrata</string>
+    <string name="widget_open_desc">Apri Registro Cassa</string>
+    <string name="widget_out_desc">Nuova spesa</string>
+</resources>

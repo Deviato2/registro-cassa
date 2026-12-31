@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rc_bg">#0F1013</color>
+    <color name="rc_bar">#18191F</color>
+    <color name="rc_splash">#0E2A30</color>
+</resources>
