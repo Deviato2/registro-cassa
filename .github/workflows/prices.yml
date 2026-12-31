@@ -1,0 +1,35 @@
+name: Prezzi ETF
+on:
+  schedule:
+    - cron: '30 18 * * 1-5'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  prezzi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: investimenti
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Scarica chiusure ETF
+        run: node tools/fetch-prices.mjs
+      - name: Pubblica prices.json sulla branch prezzi
+        run: |
+          cp prices.json /tmp/prices.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin prezzi >/dev/null 2>&1; then
+            git fetch origin prezzi
+            git checkout prezzi
+          else
+            git checkout --orphan prezzi
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+          cp /tmp/prices.json prices.json
+          git add prices.json
+          git diff --cached --quiet || git commit -m "Prezzi ETF giornalieri"
+          git push origin prezzi
