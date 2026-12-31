@@ -39,8 +39,15 @@ dato personale**: solo il codice.
 - **Patrimonio e investimenti**: posizioni ETF/bond con quote, PMC,
   guadagno e allocazione; acquisti/vendite che muovono il conto senza
   contare come spesa/entrata; prezzi giornalieri automatici da
-  `prices.json` (chiusure pubbliche, aggiornate da un job schedulato)
-  con override manuale; PAC con obiettivi per gruppo e suggerimento di
+  `prices.json`: ETF da Yahoo Finance (chiusure Milano/Xetra) e bond
+  (BTP28, BUND29, FRA29, ROM27) dalle pagine pubbliche Teleborsa,
+  aggiornati da un job GitHub Actions nei giorni feriali alle 18:30 UTC
+  (19:30 italiane) sulla branch `prezzi`, senza commit su `main`.
+  Se una fonte non risponde o il prezzo è sospetto (fuori 40–160 o
+  scostamento oltre ±10% dal precedente) si conserva l'ultimo prezzo
+  noto; il prezzo manuale in posizione è un fallback e vale solo se
+  impostato dopo l'ultimo prezzo automatico. PAC con obiettivi per
+  gruppo e suggerimento di
   divisione senza vendere; cedole/dividendi e scadenze bond; fondi
   pensione, crediti e debiti manuali; patrimonio totale con snapshot
   mensili e card in Home. Import posizioni da CSV e export CSV.
