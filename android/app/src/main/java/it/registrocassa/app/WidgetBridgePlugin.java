@@ -30,6 +30,10 @@ public class WidgetBridgePlugin extends Plugin {
         ed.putString("monthLabel", call.getString("monthLabel", ""));
         ed.putString("spark", hide ? "" : call.getString("spark", ""));
         ed.putString("bg", call.getString("bg", "petrolio"));
+        String pat = hide ? "" : call.getString("patrimonio", "");
+        String patVar = hide ? "" : call.getString("patVar", "");
+        ed.putString("patrimonio", pat == null ? "" : pat);
+        ed.putString("patVar", patVar == null ? "" : patVar);
         ed.apply();
 
         Context ctx = getContext();
