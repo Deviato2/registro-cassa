@@ -16,7 +16,7 @@ const rec = html.match(/function occ\(r,i\)\{[\s\S]*?\n\}\nfunction recDue[\s\S]
 const api = new Function(pure + helpers + rec +
   ';return {parseNum,parseDate,parseCSV,parse1Money,effOf,accountsFrom,evalExpr,recDue,recNext,addMonths,monthsBetween,addDays,daysBetween,' +
   'sumEU,amtFitPx,sameDaysWindow,spendCompare,forecastCalc,heatDays,weekdayAvg,catDeltas,balanceSeries,tplClean,parseReleaseBuild,releaseNotes,' +
-  'encryptBackup,decryptBackup,isEncBackup,normLook,homeLayoutClean,swipeAction,scrubIndex,seasonHue,sheetScrollKeep,invClean,posValue,posPMC,posGain,invTotals,patrimonioCalc,patLiq,applyBuy,applySell,pacSuggest,snapUpsert,incomeTotals,maturityList,invCsvParse,invCsvExport,invPackParse,invPackExport,invPackSummary,invSectionEmpty};')();
+  'encryptBackup,decryptBackup,isEncBackup,normLook,homeLayoutClean,swipeAction,scrubIndex,seasonHue,sheetScrollKeep,invClean,posPrice,priceSrcLabel,posValue,posPMC,posGain,invTotals,patrimonioCalc,patLiq,applyBuy,applySell,pacSuggest,snapUpsert,incomeTotals,maturityList,invCsvParse,invCsvExport,invPackParse,invPackExport,invPackSummary,invSectionEmpty};')();
 const { addDays, daysBetween, parseNum, parseDate, parseCSV, parse1Money, effOf, accountsFrom, evalExpr, recDue, recNext,
   sumEU, amtFitPx, sameDaysWindow, spendCompare, forecastCalc, heatDays, weekdayAvg, catDeltas, balanceSeries, tplClean,
   parseReleaseBuild, releaseNotes, encryptBackup, decryptBackup, isEncBackup,
@@ -310,7 +310,7 @@ eq(html.includes("setTimeout(()=>v.classList.remove('anim','tabin'),520)"),true)
 eq(html.includes('#view.anim .donut svg'),true);     // donut non riparte a ogni re-render
 
 // --- investimenti / patrimonio ---
-const { invClean, posValue, posPMC, posGain, invTotals, patrimonioCalc, patLiq, applyBuy,
+const { invClean, posPrice, priceSrcLabel, posValue, posPMC, posGain, invTotals, patrimonioCalc, patLiq, applyBuy,
   applySell, pacSuggest, snapUpsert, incomeTotals, maturityList, invCsvParse, invCsvExport, invPackParse, invPackExport, invPackSummary, invSectionEmpty } = api;
 // migrazione: backup vecchio senza inv -> sezione vuota, niente crash
 eq(invClean(undefined).pos, []); eq(invClean(null).pacAmt, 50000);
@@ -319,8 +319,19 @@ const posA={id:'a',name:'XEON',ticker:'XEON',isin:'',kind:'etf',bucket:'casa',gr
 const prices={XEON:{p:160,d:'2026-12-30',src:'auto'}};
 eq(posValue(posA,prices),160000); eq(posPMC(posA),150);
 eq(posGain(posA,prices),{value:160000,gain:10000,pct:10000/150000});
-// override manuale vince sul prezzo auto
-eq(posValue({...posA,manualPrice:155},prices),155000);
+// precedenza prezzi: vince il piu' recente tra cache auto e manuale
+eq(posValue({...posA,manualPrice:155,manualDate:'2026-12-31'},prices),155000); // manuale piu' nuovo
+eq(posValue({...posA,manualPrice:155,manualDate:'2026-12-30'},prices),160000); // pari data: cache
+eq(posValue({...posA,manualPrice:155,manualDate:'2026-12-01'},prices),160000); // cache piu' nuova
+eq(posValue({...posA,manualPrice:155},prices),160000); // manuale senza data: cache
+eq(posPrice({...posA,manualPrice:155,manualDate:'2026-12-31'},{}).src,'manuale'); // fallback
+eq(posPrice(posA,{}),{p:0,d:'',src:''});
+// bond Teleborsa in cache supera il manuale vecchio, etichetta fonte
+const bondT={...posA,ticker:'BTP28',kind:'bond',manualPrice:99.5,manualDate:'2026-12-31'};
+const qT=posPrice(bondT,{BTP28:{p:100.17,d:'2027-01-04',src:'Teleborsa'}});
+eq(qT.p,100.17); eq(priceSrcLabel(qT),'Teleborsa');
+eq(priceSrcLabel({src:'yahoo:XEON.MI'}),'Yahoo'); eq(priceSrcLabel({src:'manuale'}),'manuale');
+eq(html.includes('bond da Teleborsa'),true);
 // acquisto 500 euro a 160: quote calcolate, investito cresce
 const buy=applyBuy(posA,50000,160,0,0);
 eq(Math.round(buy.bought*10000),31250); eq(buy.invested,200000);
@@ -433,3 +444,26 @@ eq(homeLayoutClean(null).order.includes('patrimonio'),true);
 eq(homeLayoutClean({order:['recenti'],hidden:[]}).order.includes('patrimonio'),true);
 
 console.log(`OK: ${n} test passati`);
+
+// --- parser Teleborsa (fixture finte, offline) ---
+const { parseTeleborsaPrice, parseItNumber, saneBondPrice, BONDS } =
+  await import('../tools/fetch-prices.mjs');
+eq(Object.keys(BONDS),['BTP28','BUND29','FRA29','ROM27']);
+eq(parseItNumber('100,17'),100.17); eq(parseItNumber('1.234,56'),1234.56);
+eq(parseItNumber('100.17'),100.17); eq(parseItNumber('abc'),null);
+eq(saneBondPrice(100.17,100.15),true); eq(saneBondPrice(39,100),false);
+eq(saneBondPrice(161,null),false); eq(saneBondPrice(120,100),false); // +20% sospetto
+eq(parseTeleborsaPrice('<script type="application/ld+json">{"@type":"Product","offers":{"price":"100,17"}}</script>',100).p,100.17);
+eq(parseTeleborsaPrice('<meta property="product:price:amount" content="94,33">',94).via,'meta');
+eq(parseTeleborsaPrice('<script>window.x={"lastPrice":90.10,"variazione":0.5}</script>',90).p,90.1);
+eq(parseTeleborsaPrice('<div data-price="99,72"></div>',99).p,99.72);
+eq(parseTeleborsaPrice('<table><tr><td>Ultimo prezzo</td><td><b>100,17</b></td></tr><tr><td>Variazione</td><td>+0,01%</td></tr></table>',100).p,100.17);
+eq(parseTeleborsaPrice('<div>Quotazione</div><span>94,330</span>',94).p,94.33);
+eq(parseTeleborsaPrice('<span class="quotazione-valore">90,10</span>',90).p,90.1);
+// sospetti/rifiuti: fuori range, salto >10%, nessuna etichetta prezzo
+eq(parseTeleborsaPrice('<div>Ultimo prezzo</div><span>1.788,00</span>',100),null);
+eq(parseTeleborsaPrice('<div>Ultimo prezzo</div><span>125,00</span>',100),null);
+eq(parseTeleborsaPrice('<div>Rendimento 3,40% Cedola 1,70</div>',100),null);
+eq(parseTeleborsaPrice('',100),null); eq(parseTeleborsaPrice(null,100),null);
+// senza precedente noto: solo range 40-160
+eq(parseTeleborsaPrice('<div>Chiusura</div><span>99,72</span>',null).p,99.72);

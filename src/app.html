@@ -1178,7 +1178,7 @@ function seasonHue(m){
    I dati reali vivono solo sul telefono (meta.inv) e nei backup:
    nel codice stanno solo ticker/ISIN pubblici e prezzi pubblici. */
 const INV_TICKERS={XEON:'XEON.MI',SWDA:'SWDA.MI',SWRD:'SWRD.MI',AEEM:'AEEM.MI',ZPRV:'ZPRV.DE',ZPRX:'ZPRX.DE'};
-const INV_ISIN={XEON:'LU0290358497',SWDA:'IE00B4L5Y983',SWRD:'IE00BFY0GT14',AEEM:'LU1681045370',ZPRV:'IE00BSPLC413',ZPRX:'IE00BSPLC298'};
+const INV_ISIN={XEON:'LU0290358497',SWDA:'IE00B4L5Y983',SWRD:'IE00BFY0GT14',AEEM:'LU1681045370',ZPRV:'IE00BSPLC413',ZPRX:'IE00BSPLC298',BTP28:'IT0005521981',BUND29:'DE0001102465',FRA29:'FR0013451507',ROM27:'XS1599193403'};
 function invClean(o){
   const d={pos:[],ops:[],manual:[],snaps:[],targets:{},houseTarget:0,pacAmt:50000,prices:{},priceAt:'',priceSrc:'',liqMode:'conti',liqManual:0};
   if(!o||typeof o!=='object')return d;
@@ -1229,12 +1229,23 @@ function invClean(o){
   d.liqManual=Math.round(num(o.liqManual));
   return d;
 }
-/* prezzo corrente posizione: manuale se impostato di recente dall'utente
-   (manualPrice>0 vince sempre: override), altrimenti cache prezzi auto */
+/* prezzo corrente posizione: vince il piu' recente tra cache automatica
+   (ETF Yahoo / bond Teleborsa) e prezzo manuale. A parita' di data o
+   cache piu' nuova vince la cache; il manuale resta fallback/override
+   solo se impostato dopo l'ultimo prezzo automatico. */
 function posPrice(p,prices){
-  if(p.manualPrice>0)return {p:p.manualPrice,d:p.manualDate||'',src:'manuale'};
   const q=prices&&prices[p.ticker];
-  return q&&q.p>0?q:{p:0,d:'',src:''};
+  const cache=q&&q.p>0?q:null;
+  const man=p.manualPrice>0?{p:p.manualPrice,d:p.manualDate||'',src:'manuale'}:null;
+  if(cache&&man)return (cache.d||'')>=(man.d||'')?cache:man;
+  return cache||man||{p:0,d:'',src:''};
+}
+function priceSrcLabel(q){
+  if(!q||!q.src)return 'auto';
+  if(q.src==='manuale')return 'manuale';
+  if(/teleborsa/i.test(q.src))return 'Teleborsa';
+  if(/yahoo/i.test(q.src))return 'Yahoo';
+  return q.src;
 }
 function posValue(p,prices){const q=posPrice(p,prices);return Math.round(p.shares*q.p*100)}
 function posPMC(p){return p.shares>0?p.invested/100/p.shares:0}
@@ -3503,7 +3514,7 @@ function vPat(v){
       Math.max(1,P.lungo+P.casa+P.liq+P.pens+P.cred+P.altro))}
     <button class="lrow" data-act="invliq" style="width:100%;text-align:left;margin-top:8px"><span><b>Liquidità (${P.liqMode==='manuale'?'manuale':'conti inclusi'})</b><span class="s">${P.liqMode==='manuale'?'Importo separato: i saldi dei conti non vengono sommati al patrimonio.':'Somma dei conti con interruttore acceso.'} Tocca per cambiare.</span></span><span class="num">${fmtE(P.liq)}</span></button>
     <p class="small" style="margin:4px 0 0">Se nei conti hai già il valore degli investimenti, usa la liquidità manuale: conti e investimenti non si sommano due volte.${P.debt?` Debiti sottratti: <b class="num">${fmtE(P.debt)}</b>.`:''}</p>
-    ${I.priceAt?`<p class="small" style="margin:6px 0 0">Prezzi aggiornati il ${new Date(I.priceAt).toLocaleDateString('it-IT')} (${esc(I.priceSrc||'auto')}). Chiusure giornaliere, non tempo reale.</p>`:'<p class="small" style="margin:6px 0 0">Prezzi automatici non ancora scaricati: tocca “Aggiorna prezzi” o imposta il prezzo a mano nella posizione.</p>'}
+    ${I.priceAt?`<p class="small" style="margin:6px 0 0">Prezzi aggiornati il ${new Date(I.priceAt).toLocaleDateString('it-IT')} (${esc(I.priceSrc||'auto')}). ETF da Yahoo, bond da Teleborsa: chiusure giornaliere, non tempo reale. Il prezzo manuale di una posizione vale solo se più recente di quello automatico.</p>`:'<p class="small" style="margin:6px 0 0">Prezzi automatici non ancora scaricati: tocca “Aggiorna prezzi” o imposta il prezzo a mano nella posizione.</p>'}
   </section>
   ${I.houseTarget>0?`<section class="card"><h3>Fondo casa</h3>
     <div class="bigv num"${fitA(fmtE(P.casa),30,10)}>${fmtE(P.casa)}</div>
@@ -3514,7 +3525,7 @@ function vPat(v){
     return `<button class="acard" data-act="invpos" data-id="${esc(p.id)}"><span class="ico" style="--c:${p.color}">${ic(p.kind==='bond'?'bank':'chart',24)}</span>
     <span class="an">${esc(p.ticker||p.name)} <span class="small" style="font-size:11px">${esc(p.bucket==='casa'?'Fondo casa':'Fondo lungo termine')}</span></span>
     <span class="ab num"${fitA(fmtE(g.value),21,11)}>${fmtE(g.value)}</span>
-    <span class="as num">${p.shares.toLocaleString('it-IT',{maximumFractionDigits:4})} quote${q.p?' · '+q.p.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:4})+' €'+(q.src==='manuale'?' (manuale)':q.d?' · '+dShort(q.d):''):' · prezzo mancante'}</span>
+    <span class="as num">${p.shares.toLocaleString('it-IT',{maximumFractionDigits:4})} quote${q.p?' · '+q.p.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:4})+' € · '+esc(priceSrcLabel(q))+(q.d?' '+dShort(q.d):''):' · prezzo mancante'}</span>
     <span class="as num ${g.gain>=0?'pos':'neg'}" style="text-align:right">${signE(g.gain)} (${pctFmt(g.pct)})</span></button>`}).join('')
     :emptyHtml('Nessuna posizione','Importa le tue posizioni o creane una: i dati restano solo su questo telefono.')}
   <div class="row" style="margin:12px 0">
@@ -3553,7 +3564,7 @@ function sInvPos(){
   ${p?`<div class="tiles"><div class="tile">Valore<b class="num"${fitA(fmtE(g.value),16,9)}>${fmtE(g.value)}</b></div>
   <div class="tile">Investito<b class="num"${fitA(fmtE(p.invested),16,9)}>${fmtE(p.invested)}</b></div>
   <div class="tile">Guadagno<b class="num ${g.gain>=0?'pos':'neg'}"${fitA(signE(g.gain),16,9)}>${signE(g.gain)}</b></div></div>
-  <p class="small" style="margin:0 0 12px">PMC ${posPMC(p).toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:4})} € · ${pctFmt(g.pct)}${q.p?' · prezzo '+q.p.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:4})+' € ('+(q.src==='manuale'?'manuale':q.src||'auto')+(q.d?', '+dShort(q.d):'')+')':' · prezzo mancante'}</p>
+  <p class="small" style="margin:0 0 12px">PMC ${posPMC(p).toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:4})} € · ${pctFmt(g.pct)}${q.p?' · prezzo '+q.p.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:4})+' € ('+esc(priceSrcLabel(q))+(q.d?', '+dShort(q.d):'')+')':' · prezzo mancante'}</p>
   <div class="row" style="margin-bottom:12px"><button class="btn pri" data-act="invtrade" data-v="buy" data-id="${esc(p.id)}">Acquista</button>
   <button class="btn" data-act="invtrade" data-v="sell" data-id="${esc(p.id)}">Vendi</button>
   <button class="btn" data-act="invincnew" data-id="${esc(p.id)}">Cedola/dividendo</button></div>`:''}
@@ -3567,6 +3578,7 @@ function sInvPos(){
   <label class="f">Investito totale (${esc(CUR.sym)})<input id="ivinv" inputmode="decimal" value="${esc(F.invested)}" autocomplete="off"></label></div>
   <div class="grid2"><label class="f">Prezzo manuale (€, vuoto=auto)<input id="ivmp" inputmode="decimal" value="${esc(F.manualPrice)}" autocomplete="off"></label>
   <label class="f">Scadenza (bond)<input id="ivmat" type="date" value="${esc(F.maturity)}"></label></div>
+  <p class="small" style="margin:-4px 0 10px">Prezzi automatici: ETF da Yahoo, bond da Teleborsa. Il prezzo manuale è un fallback: vale solo se lo imposti dopo l’ultimo prezzo automatico, poi l’aggiornamento giornaliero lo supera.</p>
   <div class="grid2"><label class="f">Nominale a scadenza (${esc(CUR.sym)})<input id="ivnom" inputmode="decimal" value="${esc(F.nominal)}" autocomplete="off"></label>
   <label class="f">Cedola annua %<input id="ivcoup" inputmode="decimal" value="${esc(F.coupon)}" autocomplete="off"></label></div>
   <div class="row"><button class="btn pri" data-act="invpossave">Salva posizione</button>
