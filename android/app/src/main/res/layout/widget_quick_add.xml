@@ -38,6 +38,15 @@
             android:text="Spese del mese · —"
             android:textColor="#F06595"
             android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/widget_patrimonio"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text=""
+            android:textColor="#C6F24E"
+            android:textSize="13sp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <ImageView

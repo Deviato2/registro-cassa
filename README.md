@@ -36,8 +36,19 @@ dato personale**: solo il codice.
   PIN e/o impronta (opzionale, spento di default), schermata oscurata
   nelle app recenti (opzione separata: blocca anche gli screenshot),
   importi nascosti nel widget.
-- **Widget Home**: saldo totale, spese del mese e pulsanti per nuova
-  entrata / apri app / nuova spesa. Si aggiorna a ogni salvataggio.
+- **Patrimonio e investimenti**: posizioni ETF/bond con quote, PMC,
+  guadagno e allocazione; acquisti/vendite che muovono il conto senza
+  contare come spesa/entrata; prezzi giornalieri automatici da
+  `prices.json` (chiusure pubbliche, aggiornate da un job schedulato)
+  con override manuale; PAC con obiettivi per gruppo e suggerimento di
+  divisione senza vendere; cedole/dividendi e scadenze bond; fondi
+  pensione, crediti e debiti manuali; patrimonio totale con snapshot
+  mensili e card in Home. Import posizioni da CSV e export CSV.
+  Le quantità restano solo sul telefono e nei backup: nel repository
+  ci sono solo ticker e prezzi pubblici.
+- **Widget Home**: saldo totale, spese del mese, patrimonio totale con
+  variazione del mese (opzionale) e pulsanti per nuova entrata / apri
+  app / nuova spesa. Si aggiorna a ogni salvataggio.
 - **Backup**: automatici nella memoria dell'app, copia in
   `Documenti/RegistroCassa`, export CSV (formato 1Money) e JSON completo,
   **backup cifrato con password** (AES-GCM, chiave derivata con PBKDF2).
