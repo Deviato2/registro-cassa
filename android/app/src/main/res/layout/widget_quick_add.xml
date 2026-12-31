@@ -40,6 +40,14 @@
             android:textSize="13sp" />
     </LinearLayout>
 
+    <ImageView
+        android:id="@+id/widget_spark"
+        android:layout_width="match_parent"
+        android:layout_height="34dp"
+        android:layout_marginTop="4dp"
+        android:contentDescription="Andamento del saldo, ultimi 14 giorni"
+        android:scaleType="fitXY" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="52dp"

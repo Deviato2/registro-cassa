@@ -28,6 +28,8 @@ public class WidgetBridgePlugin extends Plugin {
         ed.putString("balance", hide ? "•••" : call.getString("balance", "—"));
         ed.putString("monthSpend", hide ? "•••" : call.getString("monthSpend", "—"));
         ed.putString("monthLabel", call.getString("monthLabel", ""));
+        ed.putString("spark", hide ? "" : call.getString("spark", ""));
+        ed.putString("bg", call.getString("bg", "petrolio"));
         ed.apply();
 
         Context ctx = getContext();

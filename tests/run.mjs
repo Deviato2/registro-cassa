@@ -16,10 +16,11 @@ const rec = html.match(/function occ\(r,i\)\{[\s\S]*?\n\}\nfunction recDue[\s\S]
 const api = new Function(pure + helpers + rec +
   ';return {parseNum,parseDate,parseCSV,parse1Money,effOf,accountsFrom,evalExpr,recDue,recNext,addMonths,monthsBetween,addDays,daysBetween,' +
   'sumEU,amtFitPx,sameDaysWindow,spendCompare,forecastCalc,heatDays,weekdayAvg,catDeltas,balanceSeries,tplClean,parseReleaseBuild,releaseNotes,' +
-  'encryptBackup,decryptBackup,isEncBackup};')();
+  'encryptBackup,decryptBackup,isEncBackup,normLook,homeLayoutClean,swipeAction,scrubIndex,seasonHue};')();
 const { addDays, daysBetween, parseNum, parseDate, parseCSV, parse1Money, effOf, accountsFrom, evalExpr, recDue, recNext,
   sumEU, amtFitPx, sameDaysWindow, spendCompare, forecastCalc, heatDays, weekdayAvg, catDeltas, balanceSeries, tplClean,
-  parseReleaseBuild, releaseNotes, encryptBackup, decryptBackup, isEncBackup } = api;
+  parseReleaseBuild, releaseNotes, encryptBackup, decryptBackup, isEncBackup,
+  normLook, homeLayoutClean, swipeAction, scrubIndex, seasonHue } = api;
 
 let n = 0;
 const eq = (a, b, msg) => { assert.deepStrictEqual(a, b, msg); n++; };
@@ -264,5 +265,35 @@ eq(amtFitPx('12.345,67 €',23,10.5),21.5);
 // mai sotto il minimo leggibile, monotona crescente con la lunghezza
 eq(amtFitPx('123.456.789,01 €',17.5,7.9),11);
 eq(amtFitPx('1.000,00 €',30,8) > amtFitPx('100.000,00 €',30,8),true);
+
+
+// --- grafica v5: temi/testo/layout Home (migrazione sicura) ---
+eq(normLook(null),{theme:'petrolio',text:'m',home:{order:['confronto','previsione','modelli','scadenze','recenti'],hidden:[]},widgetBg:'petrolio'});
+eq(normLook({theme:'blu',text:'l',widgetBg:'trasparente'}).theme,'blu');
+eq(normLook({theme:'boh',text:'xxl',widgetBg:'rosso'}).theme,'petrolio');
+eq(normLook({theme:'boh',text:'xxl',widgetBg:'rosso'}).text,'m');
+eq(normLook('vecchio').home.order.length,5);
+// layout: ordine parziale completato, duplicati e chiavi ignote rimossi, hidden filtrata
+eq(homeLayoutClean({order:['recenti','recenti','xxx','modelli'],hidden:['modelli','xxx','modelli']}),
+   {order:['recenti','modelli','confronto','previsione','scadenze'],hidden:['modelli']});
+eq(homeLayoutClean(null).hidden,[]);
+eq(homeLayoutClean({order:'no',hidden:'no'}).order,
+   ['confronto','previsione','modelli','scadenze','recenti']);
+// swipe: soglia, direzione, gesto verticale ignorato
+eq(swipeAction(90,10),'dup');
+eq(swipeAction(-90,10),'del');
+eq(swipeAction(71,0),'');
+eq(swipeAction(-71,0),'');
+eq(swipeAction(90,80),'');       // troppo verticale: è scroll, non swipe
+eq(swipeAction(0,0),'');
+// scrub grafico: estremi, centro, fuori area
+eq(scrubIndex(100,100,300,31),0);
+eq(scrubIndex(400,100,300,31),30);
+eq(scrubIndex(250,100,300,31),15);
+eq(scrubIndex(0,100,300,31),0);
+eq(scrubIndex(999,100,300,31),30);
+eq(scrubIndex(200,100,0,31),0);
+// header stagionale: valori validi e clamp
+eq(seasonHue(1),205); eq(seasonHue(12),240); eq(seasonHue(0),205); eq(seasonHue(99),240);
 
 console.log(`OK: ${n} test passati`);
