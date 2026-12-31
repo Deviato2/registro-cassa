@@ -16,7 +16,7 @@ const rec = html.match(/function occ\(r,i\)\{[\s\S]*?\n\}\nfunction recDue[\s\S]
 const api = new Function(pure + helpers + rec +
   ';return {parseNum,parseDate,parseCSV,parse1Money,effOf,accountsFrom,evalExpr,recDue,recNext,addMonths,monthsBetween,addDays,daysBetween,' +
   'sumEU,amtFitPx,sameDaysWindow,spendCompare,forecastCalc,heatDays,weekdayAvg,catDeltas,balanceSeries,tplClean,parseReleaseBuild,releaseNotes,' +
-  'encryptBackup,decryptBackup,isEncBackup,normLook,homeLayoutClean,swipeAction,scrubIndex,seasonHue,sheetScrollKeep,invClean,posValue,posPMC,posGain,invTotals,patrimonioCalc,applyBuy,applySell,pacSuggest,snapUpsert,incomeTotals,maturityList,invCsvParse,invCsvExport};')();
+  'encryptBackup,decryptBackup,isEncBackup,normLook,homeLayoutClean,swipeAction,scrubIndex,seasonHue,sheetScrollKeep,invClean,posValue,posPMC,posGain,invTotals,patrimonioCalc,applyBuy,applySell,pacSuggest,snapUpsert,incomeTotals,maturityList,invCsvParse,invCsvExport,invPackParse,invPackExport,invPackSummary,invSectionEmpty};')();
 const { addDays, daysBetween, parseNum, parseDate, parseCSV, parse1Money, effOf, accountsFrom, evalExpr, recDue, recNext,
   sumEU, amtFitPx, sameDaysWindow, spendCompare, forecastCalc, heatDays, weekdayAvg, catDeltas, balanceSeries, tplClean,
   parseReleaseBuild, releaseNotes, encryptBackup, decryptBackup, isEncBackup,
@@ -311,7 +311,7 @@ eq(html.includes('#view.anim .donut svg'),true);     // donut non riparte a ogni
 
 // --- investimenti / patrimonio ---
 const { invClean, posValue, posPMC, posGain, invTotals, patrimonioCalc, applyBuy,
-  applySell, pacSuggest, snapUpsert, incomeTotals, maturityList, invCsvParse, invCsvExport } = api;
+  applySell, pacSuggest, snapUpsert, incomeTotals, maturityList, invCsvParse, invCsvExport, invPackParse, invPackExport, invPackSummary, invSectionEmpty } = api;
 // migrazione: backup vecchio senza inv -> sezione vuota, niente crash
 eq(invClean(undefined).pos, []); eq(invClean(null).pacAmt, 50000);
 eq(invClean({pos:[{ticker:'xeon',shares:'10',invested:150000,kind:'etf',bucket:'casa'}]}).pos[0].ticker,'XEON');
@@ -355,6 +355,38 @@ eq(parsed.pos.length,2); eq(parsed.bad,1); eq(parsed.pos[0].shares,10.5);
 eq(parsed.pos[0].isin,'LU0290358497'); // ISIN noto completato
 eq(invCsvParse('foo;bar\n1;2'),null);
 eq(invCsvExport([posA],prices).includes('"XEON"'),true);
+
+// pacchetto patrimonio JSON: parse, validazione, prezzi cache, round-trip
+const packFixture={kind:'registro-cassa-investimenti',version:1,
+  pos:[{id:'x1',name:'Monetario esempio',ticker:'XEON',isin:'LU0290358497',kind:'etf',bucket:'casa',group:'XEON',shares:10,invested:150000,manualPrice:0,manualDate:'',maturity:'',nominal:0,coupon:0,color:'#f5a623'},
+       {id:'x2',name:'Bond esempio',ticker:'BTP28',isin:'',kind:'bond',bucket:'casa',group:'Bond',shares:20,invested:205000,manualPrice:101.2,manualDate:'2026-12-31',maturity:'2028-04-01',nominal:200000,coupon:3.5,color:'#3fa4f0'}],
+  manual:[{id:'m1',name:'Fondo pensione esempio',kind:'pensione',amount:900000,updated:'2026-12-31'},
+          {id:'m2',name:'Caparra esempio',kind:'credito',amount:100000,updated:'2026-12-31'}],
+  targets:{'MSCI World':83,'XEON':17},houseTarget:5500000,pacAmt:50000,
+  prices:{XEON:{p:151.28,d:'2026-12-31',src:'file patrimonio'}},
+  snaps:[{k:'2026-11',total:100,inv:90,liq:10,pens:0,cred:0,debt:0,at:'2026-11-30'},
+         {k:'2026-12',total:200,inv:180,liq:20,pens:0,cred:0,debt:0,at:'2026-12-31'},
+         {k:'2026-12',total:210,inv:190,liq:20,pens:0,cred:0,debt:0,at:'2026-12-31'}]};
+const pack=invPackParse(JSON.stringify(packFixture));
+eq(pack.error,undefined); eq(pack.summary.pos,2); eq(pack.summary.manual,2);
+eq(pack.summary.invValue,151280+202400); // XEON a prezzo importato + bond a manualPrice
+eq(pack.summary.pens,900000); eq(pack.summary.cred,100000);
+eq(pack.data.prices.XEON.p,151.28); eq(pack.data.priceSrc,'file patrimonio');
+eq(pack.data.snaps.length,2); eq(pack.data.snaps[1].total,210); // dedupe mese, ultimo vince
+eq(invPackParse('non json').error.includes('JSON'),true);
+eq(invPackParse('{"kind":"altro","version":1}').error.includes('non riconosciuto'),true);
+eq(invPackParse('{"kind":"registro-cassa-investimenti","version":2,"pos":[]}').error.includes('version 1'),true);
+eq(invPackParse('{"kind":"registro-cassa-investimenti","version":1,"pos":[],"manual":[]}').error.includes('vuoto'),true);
+eq(invPackParse(JSON.stringify({kind:'registro-cassa-investimenti',version:1,pos:[{shares:'abc'}]})).error.includes('posizioni'),true);
+eq(invSectionEmpty(invClean(null)),true); eq(invSectionEmpty(pack.data),false);
+// export simmetrico -> reimport identico nei totali
+const pack2=invPackParse(JSON.stringify(invPackExport(pack.data,'2026-12-31T00:00:00Z')));
+eq(pack2.summary,pack.summary); eq(pack2.data.targets,{'MSCI World':83,'XEON':17});
+eq(invPackSummary(pack.data).houseTarget,5500000);
+// nomi UI: niente "secchio", Fondo casa / Fondo lungo termine
+eq(/secchio/i.test(html),false);
+eq(html.includes('Fondo casa')&&html.includes('Fondo lungo termine'),true);
+eq(html.includes('Fondi lungo termine'),false);
 // REGRESSIONE statistiche: movimento investimento NON e' entrata/spesa
 const invTx=[
   {d:'2026-12-01',m:200000,t:'e',ac:'Banca',c:'Stipendio',s:'',n:'',to:''},

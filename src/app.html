@@ -1211,6 +1211,7 @@ function invClean(o){
     k:x.k,total:Math.round(num(x.total)),inv:Math.round(num(x.inv)),liq:Math.round(num(x.liq)),
     pens:Math.round(num(x.pens)),cred:Math.round(num(x.cred)),debt:Math.round(num(x.debt)),at:String(x.at||'')}))
     .sort((a,b)=>a.k<b.k?-1:1);
+  d.snaps=[...new Map(d.snaps.map(x=>[x.k,x])).values()];
   if(o.targets&&typeof o.targets==='object')for(const k of Object.keys(o.targets)){
     const v=num(o.targets[k]);if(v>0&&v<=100)d.targets[String(k).slice(0,40)]=v;
   }
@@ -1351,6 +1352,63 @@ function invCsvExport(pos,prices){
       p.maturity,eur(p.nominal),String(p.coupon).replace('.',',')].map(q).join(';'));
   }
   return '﻿'+L.join('\r\n')+'\r\n';
+}
+
+/* Pacchetto patrimonio JSON: import/export in un colpo solo della sola
+   sezione investimenti/patrimonio (posizioni, voci manuali, obiettivi,
+   prezzi di riferimento, snapshot). Importi in centesimi, prezzi in euro.
+   {"kind":"registro-cassa-investimenti","version":1,"pos":[...],"ops":[...],
+    "manual":[...],"targets":{"Gruppo":83},"houseTarget":5500000,
+    "pacAmt":50000,"prices":{"XEON":{"p":151.28,"d":"2026-12-31","src":"file"}},
+    "snaps":[...]} */
+const INV_PACK_KIND='registro-cassa-investimenti';
+function invPackSummary(d){
+  const t=invTotals(d.pos,d.prices);
+  let pens=0,cred=0,debt=0,altro=0;
+  for(const m of d.manual){
+    if(m.kind==='pensione')pens+=m.amount;else if(m.kind==='credito')cred+=m.amount;
+    else if(m.kind==='debito')debt+=Math.abs(m.amount);else altro+=m.amount;
+  }
+  return {pos:d.pos.length,manual:d.manual.length,ops:d.ops.length,snaps:d.snaps.length,
+    invValue:t.value,invested:t.invested,gain:t.gain,lungo:t.lungo,casa:t.casa,
+    pens,cred,debt,altro,houseTarget:d.houseTarget,pacAmt:d.pacAmt,
+    targets:Object.keys(d.targets).length,prices:Object.keys(d.prices).length};
+}
+function invPackParse(text){
+  let o;try{o=JSON.parse(text)}catch(e){return {error:'File non valido: non è un JSON leggibile.'}}
+  if(!o||typeof o!=='object'||Array.isArray(o))return {error:'File non riconosciuto: serve un pacchetto patrimonio JSON.'};
+  if(o.kind!==INV_PACK_KIND)return {error:'File non riconosciuto: manca kind "registro-cassa-investimenti".'};
+  if(o.version!==1)return {error:'Versione pacchetto non supportata: serve version 1.'};
+  for(const k of ['pos','ops','manual','snaps'])
+    if(o[k]!=null&&!Array.isArray(o[k]))return {error:'Pacchetto non valido: "'+k+'" deve essere una lista.'};
+  for(const k of ['targets','prices'])
+    if(o[k]!=null&&(typeof o[k]!=='object'||Array.isArray(o[k])))return {error:'Pacchetto non valido: "'+k+'" deve essere un oggetto.'};
+  const badPos=(o.pos||[]).filter(x=>!x||typeof x!=='object'||(!x.ticker&&!x.name)||!(+x.shares>=0)||!isFinite(+x.shares)).length;
+  if(badPos)return {error:'Pacchetto non valido: '+badPos+' posizioni senza ticker/nome o quote valide.'};
+  const badMan=(o.manual||[]).filter(x=>!x||typeof x!=='object'||!x.name||!['pensione','credito','debito','altro'].includes(x.kind)||!isFinite(+x.amount)).length;
+  if(badMan)return {error:'Pacchetto non valido: '+badMan+' voci manuali non valide.'};
+  const badPrice=Object.values(o.prices||{}).filter(q=>!q||!(+q.p>0)).length;
+  if(badPrice)return {error:'Pacchetto non valido: '+badPrice+' prezzi di riferimento non validi.'};
+  const d=invClean(o);
+  if(!d.pos.length&&!d.manual.length)return {error:'Pacchetto vuoto: nessuna posizione e nessuna voce manuale.'};
+  /* prezzi importati = cache di riferimento (il job automatico li sovrascrive);
+     data/fonte del pacchetto per la riga "Prezzi aggiornati il ..." */
+  const qs=Object.values(d.prices);
+  if(qs.length){
+    d.priceAt=String(o.priceAt||qs.map(q=>q.d).filter(Boolean).sort().pop()||'');
+    d.priceSrc=String(o.priceSrc||qs[0].src||'pacchetto patrimonio');
+  }
+  return {data:d,summary:invPackSummary(d)};
+}
+function invPackExport(d,exportedAt){
+  const c=invClean(d);
+  return {kind:INV_PACK_KIND,version:1,exportedAt:exportedAt||'',
+    pos:c.pos,ops:c.ops,manual:c.manual,targets:c.targets,
+    houseTarget:c.houseTarget,pacAmt:c.pacAmt,prices:c.prices,
+    priceAt:c.priceAt,priceSrc:c.priceSrc,snaps:c.snaps};
+}
+function invSectionEmpty(d){
+  return !d||(!d.pos.length&&!d.manual.length&&!d.ops.length&&!d.snaps.length&&!Object.keys(d.targets||{}).length);
 }
 
 //#PURE-END
@@ -3428,21 +3486,21 @@ function vPat(v){
   </div>
   <section class="card"><h3>Composizione</h3>
     ${allocBar([
-      {l:'Lungo termine',v:P.lungo,c:'#26a69a'},{l:'Secchio casa',v:P.casa,c:'#f5a623'},
+      {l:'Fondo lungo termine',v:P.lungo,c:'#26a69a'},{l:'Fondo casa',v:P.casa,c:'#f5a623'},
       {l:'Liquidità conti',v:P.liq,c:'#3fa4f0'},{l:'Fondi pensione',v:P.pens,c:'#8e44ad'},
       {l:'Crediti',v:P.cred,c:'#7cb342'},{l:'Altro',v:P.altro,c:'#607d8b'}],
       Math.max(1,P.lungo+P.casa+P.liq+P.pens+P.cred+P.altro))}
     <p class="small" style="margin:4px 0 0">Liquidità = conti con interruttore acceso. Se un conto è la liquidità del broker e gli strumenti sono nelle posizioni, spegni l’interruttore di quel conto o lascialo fuori dai conti: così non conti due volte gli stessi soldi.${P.debt?` Debiti sottratti: <b class="num">${fmtE(P.debt)}</b>.`:''}</p>
     ${I.priceAt?`<p class="small" style="margin:6px 0 0">Prezzi aggiornati il ${new Date(I.priceAt).toLocaleDateString('it-IT')} (${esc(I.priceSrc||'auto')}). Chiusure giornaliere, non tempo reale.</p>`:'<p class="small" style="margin:6px 0 0">Prezzi automatici non ancora scaricati: tocca “Aggiorna prezzi” o imposta il prezzo a mano nella posizione.</p>'}
   </section>
-  ${I.houseTarget>0?`<section class="card"><h3>Secchio casa</h3>
+  ${I.houseTarget>0?`<section class="card"><h3>Fondo casa</h3>
     <div class="bigv num"${fitA(fmtE(P.casa),30,10)}>${fmtE(P.casa)}</div>
     <div class="gbar"><i style="width:${house}%"></i></div>
     <p class="small" style="margin:4px 0 0">${house.toFixed(0)}% dell’obiettivo ${fmtE(I.houseTarget)}${P.casa<I.houseTarget?' · mancano '+fmtE(I.houseTarget-P.casa):' · obiettivo raggiunto'}</p></section>`:''}
   <div class="sec2"><h3>Posizioni</h3><button data-act="invnewpos">Nuova</button></div>
   ${pos.length?pos.map(p=>{const g=posGain(p,I.prices),q=posPrice(p,I.prices);
     return `<button class="acard" data-act="invpos" data-id="${esc(p.id)}"><span class="ico" style="--c:${p.color}">${ic(p.kind==='bond'?'bank':'chart',24)}</span>
-    <span class="an">${esc(p.ticker||p.name)} <span class="small">${esc(p.bucket==='casa'?'casa':'lungo termine')}</span></span>
+    <span class="an">${esc(p.ticker||p.name)} <span class="small" style="font-size:11px">${esc(p.bucket==='casa'?'Fondo casa':'Fondo lungo termine')}</span></span>
     <span class="ab num"${fitA(fmtE(g.value),21,11)}>${fmtE(g.value)}</span>
     <span class="as num">${p.shares.toLocaleString('it-IT',{maximumFractionDigits:4})} quote${q.p?' · '+q.p.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:4})+' €'+(q.src==='manuale'?' (manuale)':q.d?' · '+dShort(q.d):''):' · prezzo mancante'}</span>
     <span class="as num ${g.gain>=0?'pos':'neg'}" style="text-align:right">${signE(g.gain)} (${pctFmt(g.pct)})</span></button>`}).join('')
@@ -3492,7 +3550,7 @@ function sInvPos(){
   <div class="grid2"><label class="f">ISIN<input id="ivis" value="${esc(F.isin)}" maxlength="16" autocomplete="off"></label>
   <label class="f">Gruppo PAC<input id="ivgr" value="${esc(F.group)}" maxlength="40" autocomplete="off" placeholder="Es. MSCI World"></label></div>
   <div class="grid2"><label class="f">Tipo<select id="ivkind">${opt('etf','ETF',F.kind==='etf')}${opt('bond','Bond',F.kind==='bond')}${opt('altro','Altro',F.kind==='altro')}</select></label>
-  <label class="f">Secchio<select id="ivbucket">${opt('lungo','Lungo termine',F.bucket==='lungo')}${opt('casa','Casa',F.bucket==='casa')}</select></label></div>
+  <label class="f">Destinazione<select id="ivbucket">${opt('lungo','Fondo lungo termine',F.bucket==='lungo')}${opt('casa','Fondo casa',F.bucket==='casa')}</select></label></div>
   <div class="grid2"><label class="f">Quote<input id="ivsh" inputmode="decimal" value="${esc(F.shares)}" autocomplete="off"></label>
   <label class="f">Investito totale (${esc(CUR.sym)})<input id="ivinv" inputmode="decimal" value="${esc(F.invested)}" autocomplete="off"></label></div>
   <div class="grid2"><label class="f">Prezzo manuale (€, vuoto=auto)<input id="ivmp" inputmode="decimal" value="${esc(F.manualPrice)}" autocomplete="off"></label>
@@ -3535,8 +3593,8 @@ function sInvPac(){
   ${sug[n]?`<p class="small num" style="margin:2px 0 10px">Suggerito su questo PAC: <b>${fmtE(sug[n])}</b></p>`:'<div style="height:10px"></div>'}`).join('')
   :'<p class="empty">Nessuna posizione: crea le posizioni per usare il PAC.</p>'}
   <div class="grid2"><label class="f">Importo PAC (${esc(CUR.sym)})<input id="ivpacam" inputmode="decimal" value="${eurIn(I.pacAmt)}" autocomplete="off"></label>
-  <label class="f">Obiettivo secchio casa (${esc(CUR.sym)})<input id="ivhouse" inputmode="decimal" value="${I.houseTarget?eurIn(I.houseTarget):''}" autocomplete="off" placeholder="55000"></label></div>
-  <p class="small" style="margin:0 0 12px">Secchio casa attuale: <b class="num">${fmtE(P.casa)}</b>${I.houseTarget?' su '+fmtE(I.houseTarget)+' ('+Math.min(100,P.casa/I.houseTarget*100).toFixed(0)+'%)':''}.</p>
+  <label class="f">Obiettivo Fondo casa (${esc(CUR.sym)})<input id="ivhouse" inputmode="decimal" value="${I.houseTarget?eurIn(I.houseTarget):''}" autocomplete="off" placeholder="55000"></label></div>
+  <p class="small" style="margin:0 0 12px">Fondo casa attuale: <b class="num">${fmtE(P.casa)}</b>${I.houseTarget?' su '+fmtE(I.houseTarget)+' ('+Math.min(100,P.casa/I.houseTarget*100).toFixed(0)+'%)':''}.</p>
   <div class="row"><button class="btn pri" data-act="invpacsave">Salva obiettivi</button>
   <button class="btn" data-act="invpacbuy">Registra acquisti suggeriti</button></div>`);
 }
@@ -3576,9 +3634,35 @@ function sInvMan(){
   <div class="row"><button class="btn pri" data-act="invmansave">Salva voce</button>
   ${F.id?`<button class="btn dng" data-act="invmandel">${S.confirm==='invmandel'?'Tocca ancora per eliminare':'Elimina'}</button>`:''}</div>`);
 }
+function invPackSummaryHtml(sm,title){
+  const row=(l,v)=>`<div class="lrow"><span>${l}</span><b class="num">${v}</b></div>`;
+  return `<div class="sec" style="margin-top:0">${title}</div>
+  ${row('Posizioni',sm.pos)}${row('Voci manuali (pensione, crediti…) ',sm.manual)}
+  ${row('Totale investimenti ai prezzi importati',fmtE(sm.invValue))}
+  ${row('di cui Fondo lungo termine',fmtE(sm.lungo))}${row('di cui Fondo casa',fmtE(sm.casa))}
+  ${row('Investito totale',fmtE(sm.invested))}${row('Guadagno',signE(sm.gain))}
+  ${row('Fondi pensione',fmtE(sm.pens))}${row('Crediti',fmtE(sm.cred))}
+  ${sm.debt?row('Debiti','−'+fmtE(sm.debt)):''}
+  ${row('Obiettivi PAC',sm.targets?sm.targets+' gruppi':'—')}
+  ${row('Obiettivo Fondo casa',sm.houseTarget?fmtE(sm.houseTarget):'—')}
+  ${row('Prezzi di riferimento',sm.prices)}${row('Snapshot storici',sm.snaps)}`;
+}
 function sInvImp(){
+  if(S.invPack)return sheetShell('Import / Export investimenti',`
+  ${invPackSummaryHtml(S.invPack.summary,'Pacchetto pronto da importare')}
+  <p class="small" style="margin:12px 0">Sostituisce <b>solo</b> la sezione investimenti/patrimonio attuale (posizioni, voci manuali, obiettivi, prezzi, snapshot). Conti, movimenti e categorie restano intatti. Prima salvo una copia di sicurezza.</p>
+  <div class="row"><button class="btn pri" data-act="invpkok">Sì, sostituisci e importa</button>
+  <button class="btn" data-act="invpkcancel">Annulla</button></div>`);
+  if(S.invPackDone)return sheetShell('Import / Export investimenti',`
+  ${invPackSummaryHtml(S.invPackDone,'Importato: controlla i totali')}
+  <p class="small" style="margin:12px 0">Confronta totale investimenti, pensione e crediti col tuo file: devono tornare ai prezzi di riferimento importati. I prossimi aggiornamenti automatici dei prezzi li sovrascriveranno.</p>
+  <div class="row"><button class="btn pri" data-act="invpkdone">Vedi Patrimonio</button></div>`);
   return sheetShell('Import / Export investimenti',`
-  <div class="sec" style="margin-top:0">Import iniziale guidato</div>
+  <div class="sec" style="margin-top:0">Pacchetto patrimonio (JSON)</div>
+  <p class="small" style="margin:0 0 10px">Importa in un colpo solo posizioni, fondi pensione, crediti, obiettivi PAC, obiettivo Fondo casa, prezzi di riferimento e snapshot. Formato: <span style="font-family:ui-monospace,monospace;overflow-wrap:anywhere">{"kind":"registro-cassa-investimenti","version":1,"pos":[…],"manual":[…],"targets":{…},"houseTarget":…,"pacAmt":…,"prices":{…},"snaps":[…]}</span> — importi in centesimi, prezzi in euro.</p>
+  <div class="row"><label class="btn pri" style="cursor:pointer">Importa pacchetto patrimonio (JSON)<input type="file" id="ivpkfi" accept=".json,application/json,*/*" hidden></label>
+  <button class="btn" data-act="invpkexp">Scarica pacchetto patrimonio</button></div>
+  <div class="sec">Import iniziale guidato</div>
   <p class="small" style="margin:0 0 10px">Inserisci le posizioni una a una (quote e investito totale dal tuo file), oppure importa un CSV con questo formato, una riga per strumento:</p>
   <p class="small" style="font-family:ui-monospace,monospace;overflow-wrap:anywhere">ticker;nome;isin;tipo;bucket;gruppo;quote;investito;pmc;prezzo_manuale;scadenza;nominale;cedola</p>
   <p class="small">tipo: etf/bond/altro · bucket: lungo/casa · investito in euro (oppure pmc e lo calcolo io) · scadenza AAAA-MM-GG. I ticker noti (XEON, SWDA, SWRD, AEEM, ZPRV, ZPRX) prendono ISIN e prezzi automatici da soli.</p>
@@ -3589,6 +3673,17 @@ function sInvImp(){
   <button class="btn" data-act="invpatexp">Scarica CSV patrimonio</button></div>
   <p class="small" style="margin-top:10px">Posizioni, operazioni, voci manuali e snapshot sono inclusi nel backup completo dell’app (anche cifrato), in Impostazioni › Backup. I backup vecchi senza sezione investimenti si ripristinano normalmente.</p>
   ${S.exportText?`<textarea class="exp" id="exptext" readonly>${esc(S.exportText)}</textarea><div class="row" style="margin-top:8px"><button class="btn" data-act="copyexp">Copia</button><button class="btn" data-act="closeexp">Chiudi</button></div>`:''}`);
+}
+async function applyInvPack(){
+  const pk=S.invPack;if(!pk)return;
+  makeSafety('Prima import pacchetto patrimonio');
+  S.meta.inv=pk.data;S.invPack=null;S.invPackDone=pk.summary;S.tab='pat';
+  /* snapshot del mese corrente importato = riferimento dal file: non
+     sovrascriverlo subito; se assente, crealo dai dati importati */
+  if(!pk.data.snaps.some(x=>x.k===TODAY.slice(0,7)))patSnapNow();
+  render();renderSheet();
+  toast('Pacchetto patrimonio importato: '+pk.summary.pos+' posizioni, '+pk.summary.manual+' voci');
+  await persistMeta();
 }
 function sInvHelp(){return sInvImp()}
 async function invSavePos(){
@@ -3957,10 +4052,14 @@ document.addEventListener('click',async e=>{
       else inv().manual.push({id:'m'+Date.now().toString(36),...data});
       patSnapNow();S.sheet=null;render();toast('Voce salvata',true);await persistMeta();break}
     case 'invmandel':if(S.confirm!=='invmandel'){S.confirm='invmandel';renderSheet()}else{inv().manual=inv().manual.filter(x=>x.id!==S.IV.id);patSnapNow();S.sheet=null;S.confirm='';render();await persistMeta()}break;
-    case 'invimp':S.sheet='invimp';renderSheet();break;
-    case 'invexp':case 'invpatexp':{const I=inv();let data,name;
-      if(a==='invexp'){data=invCsvExport(I.pos,I.prices);name='posizioni-'+TODAY+'.csv'}
-      else{const P=patNow();data='\ufeffvoce;importo\r\n'+[['Liquidita conti',P.liq],['Investimenti',P.inv],['di cui lungo termine',P.lungo],['di cui secchio casa',P.casa],['Fondi pensione',P.pens],['Crediti',P.cred],['Altro',P.altro],['Debiti',-P.debt],['PATRIMONIO TOTALE',P.total]].map(r=>'"'+r[0]+'";"'+eurIn(r[1])+'"').join('\r\n')+'\r\n';name='patrimonio-'+TODAY+'.csv'}
+    case 'invimp':S.invPack=null;S.invPackDone=null;S.sheet='invimp';renderSheet();break;
+    case 'invpkok':await applyInvPack();break;
+    case 'invpkcancel':S.invPack=null;renderSheet();toast('Import annullato: nulla è cambiato');break;
+    case 'invpkdone':S.invPackDone=null;S.sheet=null;S.tab='pat';render();renderSheet();break;
+    case 'invexp':case 'invpatexp':case 'invpkexp':{const I=inv();let data,name;
+      if(a==='invpkexp'){data=JSON.stringify(invPackExport(I,new Date().toISOString()),null,2);name='pacchetto-patrimonio-'+TODAY+'.json'}
+      else if(a==='invexp'){data=invCsvExport(I.pos,I.prices);name='posizioni-'+TODAY+'.csv'}
+      else{const P=patNow();data='\ufeffvoce;importo\r\n'+[['Liquidita conti',P.liq],['Investimenti',P.inv],['di cui Fondo lungo termine',P.lungo],['di cui Fondo casa',P.casa],['Fondi pensione',P.pens],['Crediti',P.cred],['Altro',P.altro],['Debiti',-P.debt],['PATRIMONIO TOTALE',P.total]].map(r=>'"'+r[0]+'";"'+eurIn(r[1])+'"').join('\r\n')+'\r\n';name='patrimonio-'+TODAY+'.csv'}
       if(DL){try{await DL.save({filename:name,data});toast('File salvato');break}catch(e){if(e&&e.code==='declined')break}}
       S.exportText=data;renderSheet();break}
     case 'tab':S.sheet=null;S.tab=v;S.confirm='';render();window.scrollTo(0,0);break;
@@ -4165,6 +4264,12 @@ document.addEventListener('click',async e=>{
 document.addEventListener('change',e=>{
   const t=e.target;
   if(t.id==='fi'){handleFile(t.files[0]);t.value='';return}
+  if(t.id==='ivpkfi'){const f=t.files[0];t.value='';if(f){f.text().then(async text=>{
+    const r=invPackParse(text);
+    if(r.error){toast(r.error);return}
+    S.invPackDone=null;S.invPack={data:r.data,summary:r.summary,name:f.name};
+    if(invSectionEmpty(inv()))await applyInvPack();else renderSheet();
+  }).catch(()=>toast('Impossibile leggere il file'))}return}
   if(t.id==='ivfi'){const f=t.files[0];t.value='';if(f){f.text().then(async text=>{
     const r=invCsvParse(text);
     if(!r||!r.pos.length){toast('CSV posizioni non valido: controlla intestazione e colonne');return}
