@@ -15,10 +15,10 @@ const daysBetween=(a,b)=>(Date.UTC(+b.slice(0,4),+b.slice(5,7)-1,+b.slice(8,10))
 const rec = html.match(/function occ\(r,i\)\{[\s\S]*?\n\}\nfunction recDue[\s\S]*?\n\}\nfunction recNext[\s\S]*?\n\}/)[0];
 const api = new Function(pure + helpers + rec +
   ';return {parseNum,parseDate,parseCSV,parse1Money,effOf,accountsFrom,evalExpr,recDue,recNext,addMonths,monthsBetween,addDays,daysBetween,' +
-  'sumEU,amtFitPx,sameDaysWindow,spendCompare,forecastCalc,heatDays,weekdayAvg,catDeltas,balanceSeries,tplClean,parseReleaseBuild,releaseNotes,' +
+  'sumEU,amtFitPx,sameDaysWindow,spendCompare,forecastCalc,medianCents,monthlyNet,patForecastCalc,heatDays,weekdayAvg,catDeltas,balanceSeries,tplClean,parseReleaseBuild,releaseNotes,' +
   'encryptBackup,decryptBackup,isEncBackup,normLook,homeLayoutClean,swipeAction,scrubIndex,seasonHue,sheetScrollKeep,invClean,posPrice,priceSrcLabel,posValue,posPMC,posGain,posSortList,POS_SORTS,invTotals,patrimonioCalc,patLiq,applyBuy,applySell,pacSuggest,snapUpsert,incomeTotals,maturityList,invCsvParse,invCsvExport,invPackParse,invPackExport,invPackSummary,invSectionEmpty};')();
 const { addDays, daysBetween, parseNum, parseDate, parseCSV, parse1Money, effOf, accountsFrom, evalExpr, recDue, recNext,
-  sumEU, amtFitPx, sameDaysWindow, spendCompare, forecastCalc, heatDays, weekdayAvg, catDeltas, balanceSeries, tplClean,
+  sumEU, amtFitPx, sameDaysWindow, spendCompare, forecastCalc, medianCents, monthlyNet, patForecastCalc, heatDays, weekdayAvg, catDeltas, balanceSeries, tplClean,
   parseReleaseBuild, releaseNotes, encryptBackup, decryptBackup, isEncBackup,
   normLook, homeLayoutClean, swipeAction, scrubIndex, seasonHue, sheetScrollKeep } = api;
 
@@ -111,6 +111,36 @@ eq(fc.projNet, 200000 - fc.projSpend);
 const fcEnd = forecastCalc({ balance:5000, spentSoFar:9000, earnedSoFar:10000,
   daysElapsed:31, daysTotal:31, plannedIn:1000, plannedOut:2000 });
 eq(fcEnd.remaining, 0); eq(fcEnd.rhythm, 0); eq(fcEnd.projBalance, 4000);
+
+// --- previsione patrimonio: mediana risparmio netto 6 mesi ---
+eq(medianCents([100,300,200]),200);
+eq(medianCents([100,200,300,400]),250);
+eq(medianCents([-50000,100000,150000]),100000);      // mesi negativi ok
+eq(medianCents([]),0);
+eq(monthlyNet([
+  {d:'2026-10-05',m:200000,t:'e'},{d:'2026-10-06',m:50000,t:'u'},
+  {d:'2026-10-07',m:50000,t:'i',s:'buy'},{d:'2026-10-08',m:99900,t:'t'},
+  {d:'2026-11-05',m:10000,t:'u'},
+],['2026-10','2026-11','2026-12']),[150000,-10000,0]);
+// a mano: storia [1000,1200,800,1100,900,5000]€ mediana=(1000+1100)/2=1050€
+// giorno 1, già risparmiato 0: atteso residuo 1050, proj 50000+1050
+const pf1=patForecastCalc({patrimonio:5000000,history:[100000,120000,80000,110000,90000,500000],currentNet:0,daysElapsed:1,daysTotal:31});
+eq(pf1.median,105000); eq(pf1.expectedRemaining,105000); eq(pf1.proj,5105000); eq(pf1.sufficient,true);
+// stipendio già arrivato: già +1800€, residuo atteso 1050-1800=-750 (spese in arrivo)
+const pf2=patForecastCalc({patrimonio:5000000,history:[100000,120000,80000,110000,90000,500000],currentNet:180000,daysElapsed:10,daysTotal:31});
+eq(pf2.expectedRemaining,-75000); eq(pf2.proj,4925000);
+// ultimo giorno: residuo 0 qualunque cosa sia successo
+eq(patForecastCalc({patrimonio:5000000,history:[100000,120000],currentNet:300000,daysElapsed:31,daysTotal:31}).expectedRemaining,0);
+eq(patForecastCalc({patrimonio:5000000,history:[100000,120000],currentNet:300000,daysElapsed:31,daysTotal:31}).proj,5000000);
+// storico corto/vuoto: fallback trasparente
+eq(patForecastCalc({patrimonio:100000,history:[],currentNet:0,daysElapsed:1,daysTotal:30}).sufficient,false);
+eq(patForecastCalc({patrimonio:100000,history:[],currentNet:0,daysElapsed:1,daysTotal:30}).proj,100000);
+eq(patForecastCalc({patrimonio:100000,history:[-20000],currentNet:0,daysElapsed:1,daysTotal:30}).proj,80000);
+// UI: niente tab Conti, header patrimonio, 5 tab
+eq(html.includes("['acc','Conti'"),false);
+eq(html.includes('Patrimonio totale</span>'),true);
+eq(html.includes('Saldo conti inclusi'),false);
+eq(html.includes('Patrimonio previsto fine mese'),true);
 
 // --- calendario-heatmap ---
 const heat = heatDays(dashTx.concat([
@@ -268,17 +298,17 @@ eq(amtFitPx('1.000,00 €',30,8) > amtFitPx('100.000,00 €',30,8),true);
 
 
 // --- grafica v5: temi/testo/layout Home (migrazione sicura) ---
-eq(normLook(null),{theme:'petrolio',text:'m',home:{order:['confronto','previsione','patrimonio','modelli','scadenze','recenti'],hidden:[]},widgetBg:'petrolio',widgetPat:true});
+eq(normLook(null),{theme:'petrolio',text:'m',home:{order:['confronto','previsione','composizione','modelli','scadenze','recenti'],hidden:[]},widgetBg:'petrolio',widgetPat:true});
 eq(normLook({theme:'blu',text:'l',widgetBg:'trasparente'}).theme,'blu');
 eq(normLook({theme:'boh',text:'xxl',widgetBg:'rosso'}).theme,'petrolio');
 eq(normLook({theme:'boh',text:'xxl',widgetBg:'rosso'}).text,'m');
 eq(normLook('vecchio').home.order.length,6);
 // layout: ordine parziale completato, duplicati e chiavi ignote rimossi, hidden filtrata
 eq(homeLayoutClean({order:['recenti','recenti','xxx','modelli'],hidden:['modelli','xxx','modelli']}),
-   {order:['recenti','modelli','confronto','previsione','patrimonio','scadenze'],hidden:['modelli']});
+   {order:['recenti','modelli','confronto','previsione','composizione','scadenze'],hidden:['modelli']});
 eq(homeLayoutClean(null).hidden,[]);
 eq(homeLayoutClean({order:'no',hidden:'no'}).order,
-   ['confronto','previsione','patrimonio','modelli','scadenze','recenti']);
+   ['confronto','previsione','composizione','modelli','scadenze','recenti']);
 // swipe: soglia, direzione, gesto verticale ignorato
 eq(swipeAction(90,10),'dup');
 eq(swipeAction(-90,10),'del');
@@ -421,7 +451,7 @@ eq(packLiq2.summary.total,packLiq.summary.total);
 // snapshot: liq secondo modalita' (manuale, non somma conti)
 const snapMan={k:'2026-12',total:patMan.total,inv:patMan.inv,liq:patMan.liq,pens:patMan.pens,cred:0,debt:0,at:'2026-12-31'};
 eq(snapUpsert([],snapMan)[0].liq,426000);
-eq(html.includes('Liquidità (manuale)')&&html.includes('non si sommano due volte'),true);
+eq(html.includes('Importo separato che aggiorni tu'),true);
 // nomi UI: niente "secchio", Fondo casa / Fondo lungo termine
 eq(/secchio/i.test(html),false);
 eq(html.includes('Fondo casa')&&html.includes('Fondo lungo termine'),true);
@@ -440,8 +470,8 @@ eq(balanceSeries(invTx,0,['Banca'],[{k:'2026-12',end:'2026-12-31'}])[0].v,155000
 // heatmap spese non inquinata dall'acquisto
 eq(heatDays(invTx,2026,12,31)[1],0); eq(heatDays(invTx,2026,12,31)[3],5000);
 // home layout: card patrimonio presente, vecchi layout la ricevono in coda
-eq(homeLayoutClean(null).order.includes('patrimonio'),true);
-eq(homeLayoutClean({order:['recenti'],hidden:[]}).order.includes('patrimonio'),true);
+eq(homeLayoutClean(null).order.includes('composizione'),true);
+eq(homeLayoutClean({order:['recenti'],hidden:[]}).order.includes('composizione'),true);
 
 
 // --- parser Teleborsa (fixture finte, offline) ---

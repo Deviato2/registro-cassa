@@ -1045,6 +1045,42 @@ function forecastCalc(o){
     projNet:projIn-projSpend,
     projBalance:(o.balance||0)+plannedIn-plannedOut-rhythm};
 }
+/* Mediana in centesimi (storia risparmio: robusta agli outlier) */
+function medianCents(a){
+  const v=(a||[]).filter(x=>Number.isFinite(x)).slice().sort((x,y)=>x-y);
+  if(!v.length) return 0;
+  const m=v.length>>1;
+  return v.length%2?v[m]:Math.round((v[m-1]+v[m])/2);
+}
+/* Risparmio netto per mese: entrate-spese, trasferimenti e investimenti
+   esclusi (spostano soldi, non li creano né li distruggono). */
+function monthlyNet(tx,keys){
+  const out={}; keys.forEach(k=>out[k]=0);
+  for(const x of tx){
+    const k=x.d.slice(0,7);
+    if(!(k in out)) continue;
+    if(x.t==='e') out[k]+=x.m; else if(x.t==='u') out[k]-=x.m;
+  }
+  return keys.map(k=>out[k]);
+}
+/* Previsione patrimonio fine mese: patrimonio di oggi + risparmio atteso
+   residuo. Atteso residuo = mediana mensile - già risparmiato questo mese
+   (equivale a: mediana riproporzionata sui giorni restanti, corretta per
+   lo scostamento già accumulato rispetto al ritmo atteso). A mese finito
+   residuo 0. Investimenti ai prezzi attuali: nessun rendimento inventato. */
+function patForecastCalc(o){
+  const daysElapsed=Math.max(1,o.daysElapsed|0),daysTotal=Math.max(daysElapsed,o.daysTotal|0);
+  const remaining=Math.max(0,daysTotal-daysElapsed);
+  const history=(o.history||[]).filter(x=>Number.isFinite(x));
+  const median=medianCents(history);
+  const currentNet=o.currentNet||0;
+  const expectedByNow=Math.round(median*daysElapsed/daysTotal);
+  const expectedRemaining=remaining?median-currentNet:0;
+  return {median,months:history.length,sufficient:history.length>=2,
+    currentNet,expectedByNow,correction:currentNet-expectedByNow,
+    expectedRemaining,remaining,daysElapsed,daysTotal,
+    proj:(o.patrimonio||0)+expectedRemaining};
+}
 /* Font degli importi: riduce la dimensione in base alla lunghezza del testo
    formattato, così un saldo a 5-7 cifre con centesimi sta sempre nella card
    senza tagli né ellipsis. ref = caratteri che stanno a dimensione piena. */
@@ -1147,16 +1183,17 @@ const isEncBackup=text=>{try{const o=JSON.parse(text);return !!(o&&o.app==='regi
 
 /* --- grafica v5: preferenze aspetto (pure, testate) --- */
 const LOOK_THEMES=['petrolio','blu','viola','sabbia','amoled'];
-const HOME_CARDS=['confronto','previsione','patrimonio','modelli','scadenze','recenti'];
+const HOME_CARDS=['confronto','previsione','composizione','modelli','scadenze','recenti'];
 function homeLayoutClean(h){
   const def={order:HOME_CARDS.slice(),hidden:[]};
   if(!h||typeof h!=='object') return def;
   const seen=new Set(),order=[];
-  for(const k of (Array.isArray(h.order)?h.order:[])){
+  for(const k0 of (Array.isArray(h.order)?h.order:[])){
+    const k=k0==='patrimonio'?'composizione':k0; /* migrazione card rinominata */
     if(HOME_CARDS.includes(k)&&!seen.has(k)){seen.add(k);order.push(k)}
   }
   for(const k of HOME_CARDS) if(!seen.has(k)) order.push(k);
-  const hidden=[...new Set((Array.isArray(h.hidden)?h.hidden:[]).filter(k=>HOME_CARDS.includes(k)))];
+  const hidden=[...new Set((Array.isArray(h.hidden)?h.hidden:[]).map(k=>k==='patrimonio'?'composizione':k).filter(k=>HOME_CARDS.includes(k)))];
   return {order,hidden};
 }
 function normLook(l){
@@ -1614,6 +1651,18 @@ function balances(){
   }
   return b;
 }
+const defaultAcc=()=>{const a=S.meta.accounts;return (a.find(x=>x.name===S.lastAcc)||a.find(x=>x.inc)||a[0]||{name:''}).name};
+/* Conti rimossi dall'UI: restano solo interni per storico/backup.
+   Liquidità patrimonio sempre manuale (importo congelato dalla vecchia
+   somma conti, totale invariato); obiettivi collegati a un conto
+   diventano manuali col valore attuale. */
+function normalizeNoConti(){
+  let changed=false;
+  if(inv().liqMode!=='manuale'){inv().liqManual=liqTot();inv().liqMode='manuale';changed=true}
+  for(const g of (S.meta.goals||[])) if(g.ac){g.saved=Math.max(0,balances()[g.ac]||0);g.ac='';changed=true}
+  if(S.fa){S.fa='';changed=true}
+  return changed;
+}
 const allMonths=()=>[...new Set(S.tx.map(x=>x.d.slice(0,7)))].sort();
 
 /* ---------- archivio (IndexedDB, con copia localStorage) ---------- */
@@ -1848,19 +1897,19 @@ function bindScrub(){
 }
 let _hdrHtml='',_navHtml='';
 function renderHeader(){
-  const b=balances(),inc=S.meta.accounts.filter(a=>a.inc),tot=inc.reduce((s,a)=>s+(b[a.name]||0),0);
+  const tot=patNow().total;
   const _hh=`<div class="hrow"><button class="ib" data-act="settings" aria-label="Impostazioni">${ic('user')}</button>
-    <button class="htot" data-act="tab" data-v="acc" aria-label="Vai ai conti"><span class="hl">Conti • ${inc.length}</span><span class="hv num${tot>=0?' big':''}"${fitA(fmtE(tot),34,11.5)}>${fmtE(tot)}</span></button>
+    <button class="htot" data-act="tab" data-v="pat" aria-label="Vai al patrimonio"><span class="hl">Patrimonio totale</span><span class="hv num${tot>=0?' big':''}"${fitA(fmtE(tot),34,11.5)}>${fmtE(tot)}</span></button>
     <button class="ib" data-act="eye" aria-label="${S.meta.priv&&S.meta.priv.hide?'Mostra gli importi':'Nascondi gli importi'}">${ic(S.meta.priv&&S.meta.priv.hide?'eyeoff':'eye')}</button>
-    <button class="ib" data-act="${S.tab==='tx'?'search':'editcats'}" aria-label="${S.tab==='tx'?'Cerca':'Gestisci categorie'}">${ic(S.tab==='tx'?'search':'pencil')}</button></div>
-    ${(S.tab==='acc'||S.tab==='home'||S.tab==='pat'||(S.tab==='sum'&&(S.sview==='yy'||S.sview==='cmp')))?'':`<div class="hper"><button class="ib sm" data-act="prev" aria-label="Periodo precedente">${ic('lleft')}</button>
+    <button class="ib" data-act="${S.tab==='tx'?'search':S.tab==='pat'?'invliq':'editcats'}" aria-label="${S.tab==='tx'?'Cerca':S.tab==='pat'?'Modifica liquidità':'Gestisci categorie'}">${ic(S.tab==='tx'?'search':'pencil')}</button></div>
+    ${(S.tab==='home'||S.tab==='pat'||(S.tab==='sum'&&(S.sview==='yy'||S.sview==='cmp')))?'':`<div class="hper"><button class="ib sm" data-act="prev" aria-label="Periodo precedente">${ic('lleft')}</button>
     <button class="pill" data-act="month">${ic('cal')}<span>${perLabel()}</span>${ic('down')}</button>
     <button class="ib sm" data-act="next" aria-label="Periodo successivo">${ic('rright')}</button></div>${S.per.k==='m'&&mst()>1?(()=>{const r=perRange();return `<div class="psub">${+r.from.slice(8)} ${MESI[+r.from.slice(5,7)-1]} – ${+r.to.slice(8)} ${MESI[+r.to.slice(5,7)-1]}</div>`})():''}`}`;
   if(_hh!==_hdrHtml){_hdrHtml=_hh;$('#hdr').innerHTML=_hh}
   const hv=$('.hv'); if(hv&&tot<0) hv.classList.remove('big');
 }
 function renderNav(){
-  const items=[['home','Home','home'],['acc','Conti','wallet'],['cat','Categorie','pie'],['tx','Movimenti','list'],['pat','Patrimonio','chart'],['sum','Analisi','bars']];
+  const items=[['home','Home','home'],['cat','Categorie','pie'],['tx','Movimenti','list'],['pat','Patrimonio','chart'],['sum','Analisi','bars']];
   const _nh=items.map(([k,l,i])=>`<button class="nb" data-act="tab" data-v="${k}"${S.tab===k?' aria-current="page"':''}>${ic(i)}<span>${l}</span></button>`).join('');
   if(_nh!==_navHtml){_navHtml=_nh;$('#navin').innerHTML=_nh}
 }
@@ -1873,7 +1922,7 @@ function chkClear(x){const k=chkKey(x),n=(S.meta.chk||[]).length;S.meta.chk=(S.m
 function sChk(){
   const L=chkList();
   return sheetShell('Importi da controllare',`<p class="small" style="margin:0 0 12px">Movimenti ricorrenti con importo variabile: apri quello da correggere con l’importo della bolletta, oppure conferma che va bene così.</p>
-  ${L.length?L.map((o,i)=>`<div class="chkrow"><button class="lrow" data-act="chkedit" data-i="${i}"><span><b>${esc(o.c.title)}</b><span class="s">${dShort(o.tx.d)} · ${esc(o.tx.ac)}</span></span><span class="num">${fmtE(o.tx.m)}</span></button><button class="btn sm" data-act="chkok" data-i="${i}">Ok</button></div>`).join('')+`<button class="btn" style="width:100%;margin-top:6px" data-act="chkall">Sono tutti a posto</button>`:'<p class="empty">Niente da controllare.</p>'}`);
+  ${L.length?L.map((o,i)=>`<div class="chkrow"><button class="lrow" data-act="chkedit" data-i="${i}"><span><b>${esc(o.c.title)}</b><span class="s">${dShort(o.tx.d)}</span></span><span class="num">${fmtE(o.tx.m)}</span></button><button class="btn sm" data-act="chkok" data-i="${i}">Ok</button></div>`).join('')+`<button class="btn" style="width:100%;margin-top:6px" data-act="chkall">Sono tutti a posto</button>`:'<p class="empty">Niente da controllare.</p>'}`);
 }
 function banner(){
   const nc=chkList().length;
@@ -1890,10 +1939,11 @@ function render(){
   renderHeader();renderNav();
   const v=$('#view');
   if(S.loading){v.innerHTML='<p class="empty">Carico i dati…</p>';return}
-  ({home:vHome,acc:vAcc,cat:vCat,tx:vTx,pat:vPat,sum:vSum})[S.tab](v);
+  if(!['home','cat','tx','pat','sum'].includes(S.tab))S.tab='home';
+  ({home:vHome,cat:vCat,tx:vTx,pat:vPat,sum:vSum})[S.tab](v);
   v.insertAdjacentHTML('afterbegin',updBannerHtml()+banner());
   if(S._lastTab!==S.tab){
-    const order=['home','acc','cat','tx','pat','sum'];
+    const order=['home','cat','tx','pat','sum'];
     const dx=S._lastTab==null?0:(order.indexOf(S.tab)>order.indexOf(S._lastTab)?26:-26);
     S._lastTab=S.tab;
     v.style.setProperty('--tabdx',dx+'px');
@@ -1962,7 +2012,7 @@ function txList(){
 function txRow(x,withDate){
   const st=txStyle(x);
   const dt=withDate?(+x.d.slice(8))+' '+MESI[+x.d.slice(5,7)-1]+' '+x.d.slice(0,4)+' \u00B7 ':'';
-  return `<div class="txwrap" data-swid="${x._i}"><div class="swbg" aria-hidden="true"><span class="swl">Duplica</span><span class="swr">Elimina</span></div><button class="tx" data-act="edittx" data-id="${x._i}"><span class="ico" style="--c:${st.color}">${ic(catIcon(st),25)}</span><span class="t1">${esc(txTitle(x))}</span><span class="am num ${x.t==='e'||(x.t==='i'&&x.s!=='buy')?'pos':x.t==='u'||x.t==='i'?'neg':''}" style="grid-row:span 2;${fitFs(fmtE(x.m),19.5,11)}">${x.t==='i'?(x.s==='buy'?'−':'+'):''}${fmtE(x.m)}</span><span class="t2">${ic('bank')}${dt}${esc(x.t==='t'?x.ac+' → '+x.to:x.ac)}${x.d>TODAY?' \u00B7 pianificato':''}</span>${x.n?`<span class="t3">${esc(x.n)}</span>`:''}</button></div>`;
+  return `<div class="txwrap" data-swid="${x._i}"><div class="swbg" aria-hidden="true"><span class="swl">Duplica</span><span class="swr">Elimina</span></div><button class="tx" data-act="edittx" data-id="${x._i}"><span class="ico" style="--c:${st.color}">${ic(catIcon(st),25)}</span><span class="t1">${esc(txTitle(x))}</span><span class="am num ${x.t==='e'||(x.t==='i'&&x.s!=='buy')?'pos':x.t==='u'||x.t==='i'?'neg':''}" style="grid-row:span 2;${fitFs(fmtE(x.m),19.5,11)}">${x.t==='i'?(x.s==='buy'?'−':'+'):''}${fmtE(x.m)}</span><span class="t2">${dt}${x.t==='t'?'Trasferimento interno':''}${x.d>TODAY?'Pianificato':''}</span>${x.n?`<span class="t3">${esc(x.n)}</span>`:''}</button></div>`;
 }
 function txDay(cur,buf){
   const net=buf.reduce((s,x)=>x.t==='e'?s+x.m:x.t==='u'?s-x.m:s,0);
@@ -1999,17 +2049,16 @@ function vTx(v){
   const {l,q,cmn,cmx,glob}=txList();
   const flat=['mh','ml','c'].includes(S.sort);
   let h='';
-  if(S.sq) h+=`<div class="searchbar"><input id="q" type="search" placeholder="Cerca in categorie, note, conti, importi" value="${esc(S.q)}" autocomplete="off"></div><div class="fchips" style="margin:-4px 0 10px"><button class="sc" style="--c:var(--accent);--cc:var(--onAccent)" data-act="gq" aria-pressed="${!!S.gq}">Cerca in tutto l’archivio</button></div>`;
-  const nf=(S.fc?1:0)+(S.ft?1:0)+(S.fa?1:0)+(S.ftp?1:0)+(cmn!=null||cmx!=null?1:0);
+  if(S.sq) h+=`<div class="searchbar"><input id="q" type="search" placeholder="Cerca in categorie, note, importi" value="${esc(S.q)}" autocomplete="off"></div><div class="fchips" style="margin:-4px 0 10px"><button class="sc" style="--c:var(--accent);--cc:var(--onAccent)" data-act="gq" aria-pressed="${!!S.gq}">Cerca in tutto l’archivio</button></div>`;
+  const nf=(S.fc?1:0)+(S.ft?1:0)+(S.ftp?1:0)+(cmn!=null||cmx!=null?1:0);
   h+=`<div class="row" style="margin-bottom:10px;gap:8px"><button class="btn sm" data-act="flt">${ic('filter',16)} Filtri${nf?' ('+nf+')':''}</button><button class="btn sm" data-act="sort">Ordina</button><button class="btn sm" data-act="xp">Esporta</button>`+
-    (S.fa?`<button class="btn sm" data-act="clearfa">Conto: ${esc(S.fa)} ${ic('x',16)}</button>`:'')+
     (S.sort!=='d'?`<button class="btn sm" data-act="sortset" data-v="d">${SORTS[S.sort]} ${ic('x',16)}</button>`:'')+
     (S.ftp?`<button class="btn sm" data-act="ftype" data-v="">${{u:'Spese',e:'Entrate',t:'Trasferimenti',i:'Investimenti'}[S.ftp]} ${ic('x',16)}</button>`:'')+
     (S.ft?`<button class="btn sm" data-act="ftag" data-v="">${esc(S.ft)} ${ic('x',16)}</button>`:'')+
     (S.fc?`<button class="btn sm" data-act="fcat" data-v="">${esc(S.fc)} ${ic('x',16)}</button>`:'')+
     (cmn!=null||cmx!=null?`<button class="btn sm" data-act="fampt">${cmn!=null&&cmx!=null?fe0(cmn)+' – '+fe0(cmx):cmn!=null?'da '+fe0(cmn):'fino a '+fe0(cmx)} ${ic('x',16)}</button>`:'')+`</div>`;
-  if(nf||q||glob){const sm=totals(l);h+=`<div class="tiles sm" style="margin-top:0"><div class="tile">Entrate<b class="num pos"${fitA(fmtE(sm.te),16,9)}>${fmtE(sm.te)}</b></div><div class="tile">Uscite<b class="num neg"${fitA(fmtE(sm.tu),16,9)}>${fmtE(sm.tu)}</b></div><div class="tile">Saldo<b class="num ${sm.te-sm.tu>=0?'pos':'neg'}"${fitA(fmtE(sm.te-sm.tu),16,9)}>${fmtE(sm.te-sm.tu)}</b></div></div><p class="small" style="margin:-6px 0 12px;text-align:center">${l.length.toLocaleString('it-IT')} ${l.length===1?'movimento':'movimenti'} trovati ${glob?'in tutto l’archivio':'nel periodo'}</p>`}
-  if(!l.length){v.innerHTML=h+emptyHtml(nf||S.fa||q?'Nessun risultato':'Nessun movimento',nf||S.fa||q?'Prova a togliere qualche filtro.':'In questo periodo non hai registrato nulla.');bindQ();return}
+  if(nf||q||glob){const sm=totals(l);h+=`<div class="tiles sm" style="margin-top:0"><div class="tile">Entrate<b class="num pos"${fitA(fmtE(sm.te),16,9)}>${fmtE(sm.te)}</b></div><div class="tile">Uscite<b class="num neg"${fitA(fmtE(sm.tu),16,9)}>${fmtE(sm.tu)}</b></div><div class="tile">Bilancio<b class="num ${sm.te-sm.tu>=0?'pos':'neg'}"${fitA(fmtE(sm.te-sm.tu),16,9)}>${fmtE(sm.te-sm.tu)}</b></div></div><p class="small" style="margin:-6px 0 12px;text-align:center">${l.length.toLocaleString('it-IT')} ${l.length===1?'movimento':'movimenti'} trovati ${glob?'in tutto l’archivio':'nel periodo'}</p>`}
+  if(!l.length){v.innerHTML=h+emptyHtml(nf||q?'Nessun risultato':'Nessun movimento',nf||q?'Prova a togliere qualche filtro.':'In questo periodo non hai registrato nulla.');bindQ();return}
   S._tl={l,flat,idx:0};
   while(S._tl.idx<l.length&&(S._tl.idx<S.shown||S._tl.idx===0)){const c=txChunk(l,S._tl.idx,flat);h+=c.html;S._tl.idx=c.next}
   S.shown=Math.max(150,S._tl.idx);
@@ -2127,7 +2176,7 @@ function vSum(v){
     const max1=Math.max(...cats.map(k=>own[k.name]||0));
     return {c,a,subs,w:a/max1*100,p:a/tot*100};
   }).filter(Boolean).sort((a,b)=>b.a-a.a);
-  v.innerHTML=segHtml()+(ongoing0?'<p class="small" style="text-align:center;margin:0 0 8px">Periodo in corso: totali fino a oggi, movimenti pianificati futuri esclusi. Tutti i conti.</p>':'')+`
+  v.innerHTML=segHtml()+(ongoing0?'<p class="small" style="text-align:center;margin:0 0 8px">Periodo in corso: totali fino a oggi, movimenti pianificati futuri esclusi.</p>':'')+`
   <div class="bil"><span>Bilancio</span><b class="num ${net>=0?'pos':'neg'}"${fitA((net<0?'−':'')+fmtE(Math.abs(net)),34,13)}>${net<0?'−':''}${fmtE(Math.abs(net))}</b></div>
   <div class="duo"><button class="u${t==='u'?' sel':''}" data-act="rtype" data-v="u"><span>Spese</span><b class="num"${fitA(fmtE(sums.tu),25,10)}>${fmtE(sums.tu)}</b></button><button class="e${t==='e'?' sel':''}" data-act="rtype" data-v="e"><span>Entrate</span><b class="num"${fitA(fmtE(sums.te),25,10)}>${fmtE(sums.te)}</b></button></div>
   <div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${t==='u'?'Spese':'Entrate'} nel periodo">${g}</svg></div>
@@ -2209,14 +2258,6 @@ function vYoY(v){
   $('#ywrap').innerHTML=lineYY(Math.max($('#ywrap').clientWidth||320,280),series,data);
 }
 
-/* ---------- conti ---------- */
-function vAcc(v){
-  const b=balances(),inc=S.meta.accounts.filter(a=>a.inc),tot=inc.reduce((s,a)=>s+(b[a.name]||0),0);
-  v.innerHTML=`<p class="small" style="margin:0 2px 12px">Il totale in alto somma i conti con l’interruttore acceso.</p>
-  ${S.meta.accounts.map((a,i)=>`<button class="acard${a.inc?'':' off'}" data-act="editacc" data-i="${i}"><span class="ico">${ic('bank',24)}</span><span class="an">${esc(a.name)}</span><span class="ab num ${b[a.name]<0?'neg':''}"${fitA(fmtE(b[a.name]||0),24,11)}>${fmtE(b[a.name]||0)}</span><span class="as">${a.inc?'Incluso nel totale':'Escluso dal totale'}</span><span></span></button>`).join('')}
-  <div class="row" style="margin-top:14px"><button class="btn pri" data-act="newacc">${ic('plus',20)} Nuovo conto</button><button class="btn" data-act="newtransfer">${ic('swap',20)} Trasferimento</button></div>`;
-}
-
 /* ---------- fogli ---------- */
 const _reducedMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 let _sheetName=null,_sheetCloseT=0,_pickCloseT=0;
@@ -2246,7 +2287,7 @@ function renderSheet(){
     el.hidden=true;el.innerHTML='';document.body.style.overflow='';_sheetName=null;_syncSheetOpen();return;
   }
   clearTimeout(_sheetCloseT);_sheetCloseT=0;
-  const f={add:sAdd,dup:sDup,flt:sFlt,chk:sChk,goals:sGoals,goaledit:sGoalEdit,xp:sXp,sort:sSort,ctrend:sCT,bk:sBk,bkitem:sBkItem,disp:sDisp,rec:sRec,recedit:sRecEdit,nw:sNW,tax:sTax,month:sMonth,settings:sSettings,cats:sCats,cat:sCat,acc:sAcc,imp:sImp,fc:sForecast,tpls:sTpls,tpledit:sTplEdit,privacy:sPrivacy,pin:sPin,enc:sEnc,homelayout:sHomeLayout,invpos:sInvPos,invtrade:sInvTrade,invpac:sInvPac,invinc:sInvInc,invimp:sInvImp,invman:sInvMan,invliq:sInvLiq,invhelp:sInvHelp}[S.sheet];
+  const f={add:sAdd,dup:sDup,flt:sFlt,chk:sChk,goals:sGoals,goaledit:sGoalEdit,xp:sXp,sort:sSort,ctrend:sCT,bk:sBk,bkitem:sBkItem,disp:sDisp,rec:sRec,recedit:sRecEdit,nw:sNW,tax:sTax,month:sMonth,settings:sSettings,cats:sCats,cat:sCat,imp:sImp,fc:sForecast,tpls:sTpls,tpledit:sTplEdit,privacy:sPrivacy,pin:sPin,enc:sEnc,homelayout:sHomeLayout,invpos:sInvPos,invtrade:sInvTrade,invpac:sInvPac,invinc:sInvInc,invimp:sInvImp,invman:sInvMan,invliq:sInvLiq,invhelp:sInvHelp}[S.sheet];
   const wasOpen=!el.hidden&&!!_sheetName;
   const prevSb=wasOpen?el.querySelector('.sbody'):null;
   const prevH=prevSb?prevSb.offsetHeight:0;
@@ -2322,12 +2363,11 @@ function recentTags(){
 }
 function sAdd(){
   const A=S.A,cat=A.t==='t'?null:catOf(A.t,A.c)||{color:'#6b6e80',icon:'tag',subs:[]};
-  const col=cat?cat.color:'#3f51b5',oc=onColor(col),acc='#12b259';
+  const col=cat?cat.color:'#3f51b5',oc=onColor(col);
   const P=(label,name,color,icon,act)=>`<button class="panel" data-act="${act}" style="--c:${color}"><small>${label}</small><b>${esc(name||'—')}</b><span class="bd">${ic(icon,24)}</span></button>`;
   let panels;
-  if(A.t==='u') panels=P('Dal conto',A.ac,acc,'bank','pickacc')+P('Alla categoria',A.c,col,cat.icon,'pickcat');
-  else if(A.t==='e') panels=P('Dalla categoria',A.c,col,cat.icon,'pickcat')+P('Al conto',A.ac,acc,'bank','pickacc');
-  else panels=P('Dal conto',A.ac,acc,'bank','pickacc')+P('Al conto',A.to,'#3f51b5','bank','pickto');
+  if(A.t==='t') panels=`<div class="panel" style="--c:#3f51b5;grid-column:1/-1"><small>Tipo</small><b>Trasferimento interno</b><span class="bd">${ic('swap',24)}</span></div>`;
+  else panels=`<button class="panel" data-act="pickcat" style="--c:${col};grid-column:1/-1"><small>${A.t==='u'?'Categoria della spesa':'Categoria dell’entrata'}</small><b>${esc(A.c||'—')}</b><span class="bd">${ic(cat.icon,24)}</span></button>`;
   const subs=A.t==='t'?'':`<div class="chips">${cat.subs.map(s=>`<button class="sc" style="--c:${col};--cc:${oc}" data-act="sub" data-v="${esc(s)}" aria-pressed="${A.s===s}">${esc(s)}</button>`).join('')}<button class="sc" style="--c:${col}" data-act="newsub" aria-label="Nuova sottocategoria">${ic('plus',20)}</button></div>`;
   const keys=[['÷','÷'],['7','7'],['8','8'],['9','9'],['back',ic('back',28)],['×','×'],['4','4'],['5','5'],['6','6'],['cal','cal'],['−','−'],['1','1'],['2','2'],['3','3'],['ok','ok'],['+','+'],['=','='],['0','0'],[',',CUR.dec]];
   const kh=keys.map(([k,l])=>{
@@ -2361,7 +2401,7 @@ function pressKey(k){
 async function saveAdd(){
   const A=S.A,v=evalExpr(A.expr.replace(/[+\-×÷.]+$/,''));
   if(!(v>0)) return toast('Inserisci un importo');
-  if(A.t==='t'&&(!A.to||A.ac===A.to)) return toast('Scegli due conti diversi');
+  if(A.t==='t'&&(!A.to||A.ac===A.to)) return toast('Trasferimento non valido');
   if(A.t!=='t'&&!A.c) return toast('Scegli una categoria');
   A.n=($('#an')?$('#an').value:A.n).trim().slice(0,120);
   const x={_i:A.id||++S.uid,d:A.d,m:Math.round(v*100),t:A.t,ac:A.ac,c:A.t==='t'?'':A.c,s:A.t==='t'?'':A.s,n:A.n,to:A.t==='t'?A.to:''};
@@ -2429,12 +2469,12 @@ function dupPreview(){
 function sDup(){
   const D=S.dup,x=D.src;
   return sheetShell('Duplica movimento',`
-  <div class="lrow" style="display:block"><b>${esc(txTitle(x))}</b> · <span class="num">${fmtE(x.m)}</span><span class="s">${esc(x.t==='t'?x.ac+' → '+x.to:x.ac)} · ${dShort(x.d)}</span></div>
+  <div class="lrow" style="display:block"><b>${esc(txTitle(x))}</b> · <span class="num">${fmtE(x.m)}</span><span class="s">${dShort(x.d)}</span></div>
   <div class="grid2"><label class="f">Ripeti<select id="dpf"><option value="m"${D.freq==='m'?' selected':''}>Ogni mese, stesso giorno</option><option value="w"${D.freq==='w'?' selected':''}>Ogni settimana</option><option value="y"${D.freq==='y'?' selected':''}>Ogni anno</option></select></label>
   <label class="f">Numero di copie<input id="dpn" type="number" min="1" max="60" inputmode="numeric" value="${D.n}"></label></div>
   <p class="small" id="dpp" style="margin:0 0 14px">${esc(dupPreview())}</p>
   <div class="row"><button class="btn pri" data-act="dupdo">Crea copie</button><button class="btn" data-act="close">Annulla</button></div>
-  <p class="small" style="margin-top:12px">Le copie mantengono importo, conto, categoria e nota. Quelle con data futura risultano “pianificate” e entrano nel saldo dei conti il giorno in cui scadono.</p>`);
+  <p class="small" style="margin-top:12px">Le copie mantengono importo, categoria e nota. Quelle con data futura risultano “pianificate”.</p>`);
 }
 async function doDup(){
   const D=S.dup,x=D.src;
@@ -2464,8 +2504,6 @@ function sFlt(){
   ${grp('u','Categorie delle spese')}${grp('e','Categorie delle entrate')}
   <div class="sec" style="margin-top:6px">Tipo</div>
   <div class="fchips">${[['u','Spese'],['e','Entrate'],['t','Trasferimenti'],['i','Investimenti']].map(([k,l])=>`<button class="sc" style="--c:#8a8fa8;--cc:#fff" data-act="ftype" data-v="${k}" aria-pressed="${S.ftp===k}">${l}</button>`).join('')}</div>
-  <div class="sec" style="margin-top:6px">Conto</div>
-  <div class="fchips">${S.meta.accounts.map(a=>`<button class="sc" style="--c:#8a8fa8;--cc:#fff" data-act="facc" data-v="${esc(a.name)}" aria-pressed="${S.fa===a.name}">${esc(a.name)}</button>`).join('')}</div>
   ${tagBlock()}
   <div class="sec" style="margin-top:6px">Fascia di importo (${esc(CUR.sym)})</div>
   <div class="grid2"><label class="f">Da<input id="fmin" inputmode="decimal" placeholder="0" value="${esc(S.fmin)}"></label>
@@ -2571,7 +2609,7 @@ function sDisp(){
   <button class="lrow" data-act="homelayout"><span>Personalizza la Home<span class="s">Ordina o nascondi le card</span></span>${ic('chev')}</button>
   <div class="sec">Widget Home</div>
   <div class="seg3" style="grid-template-columns:1fr 1fr">${[['petrolio','Sfondo petrolio'],['trasparente','Trasparente']].map(([k,l])=>`<button data-act="widgetbg" data-v="${k}" aria-pressed="${look().widgetBg===k}">${l}</button>`).join('')}</div>
-  <button class="lrow" data-act="widgetpat" style="margin-top:10px"><span>Patrimonio nel widget<span class="s">Totale e variazione del mese sotto il saldo</span></span><span class="sw${look().widgetPat?' on':''}" role="switch" aria-checked="${!!look().widgetPat}"></span></button>
+  <button class="lrow" data-act="widgetpat" style="margin-top:10px"><span>Patrimonio nel widget<span class="s">Variazione del mese sotto il patrimonio totale</span></span><span class="sw${look().widgetPat?' on':''}" role="switch" aria-checked="${!!look().widgetPat}"></span></button>
   <label class="f">Il mese inizia il<select id="fmst">${Array.from({length:28},(_,i)=>opt(String(i+1),i===0?'1 (mese di calendario)':String(i+1),mst()===i+1)).join('')}</select></label>
   <p class="small">Se per esempio scegli 27, “ottobre” va dal 27 settembre al 26 ottobre. Vale per i mesi di Categorie, Movimenti e Analisi; gli anni restano da gennaio a dicembre.</p>`);
 }
@@ -2583,7 +2621,7 @@ function setFmt(patch){
 
 /* ---------- strumenti ---------- */
 const backBtn=()=>`<button class="btn sm" data-act="settings" style="margin-bottom:10px">‹ Impostazioni</button>`;
-const recTitle=r=>r.t==='t'?'Trasferimento '+r.ac+' → '+r.to:r.c+(r.s?' ('+r.s+')':'');
+const recTitle=r=>r.t==='t'?'Trasferimento interno':r.c+(r.s?' ('+r.s+')':'');
 const FREQ={m:'Ogni mese',w:'Ogni settimana',y:'Ogni anno'};
 function occ(r,i){
   if(i===0) return r.start;
@@ -2627,7 +2665,7 @@ function sRec(){
   const L=S.meta.rec||[];
   return sheetShell('Movimenti ricorrenti',`${backBtn()}
   <p class="small" style="margin:0 0 12px">Imposti una regola una volta sola: a ogni scadenza l’app crea il movimento da sola, appena la apri. Se un movimento creato è sbagliato, lo modifichi o lo elimini come gli altri: la regola non lo ricrea.</p>
-  ${L.length?L.map((r,i)=>{const nx=recNext(r);return `<button class="lrow" data-act="recedit" data-i="${i}"><span><b>${esc(recTitle(r))}</b><span class="s">${FREQ[r.f]} · ${nx?'prossimo '+dShort(nx):'terminato'}${r.t==='t'?'':' · '+esc(r.ac)}</span></span><span class="num ${r.t==='e'?'pos':r.t==='u'?'neg':''}">${fmtE(r.m)}</span></button>`}).join(''):'<p class="empty">Nessuna regola ancora.</p>'}
+  ${L.length?L.map((r,i)=>{const nx=recNext(r);return `<button class="lrow" data-act="recedit" data-i="${i}"><span><b>${esc(recTitle(r))}</b><span class="s">${FREQ[r.f]} · ${nx?'prossimo '+dShort(nx):'terminato'}</span></span><span class="num ${r.t==='e'?'pos':r.t==='u'?'neg':''}">${fmtE(r.m)}</span></button>`}).join(''):'<p class="empty">Nessuna regola ancora.</p>'}
   <button class="btn pri" style="width:100%;margin-top:6px" data-act="recnew">${ic('plus',20)} Nuovo movimento ricorrente</button>`);
 }
 function newRec(){
@@ -2641,11 +2679,10 @@ function sRecEdit(){
   const nOld=R.id?0:recDue({...R,m:1},TODAY).length;
   return sheetShell(R.id?'Modifica ricorrente':'Nuovo ricorrente',`
   <button class="btn sm" data-act="recback" style="margin-bottom:10px">‹ Ricorrenti</button>
-  <div class="grid2"><label class="f">Tipo<select id="rt">${opt('u','Spesa',R.t==='u')}${opt('e','Entrata',R.t==='e')}${opt('t','Trasferimento',R.t==='t')}</select></label>
+  <div class="grid2"><label class="f">Tipo<select id="rt">${opt('u','Spesa',R.t==='u')}${opt('e','Entrata',R.t==='e')}${R.t==='t'?opt('t','Trasferimento interno',true):''}</select></label>
   <label class="f">Importo (${esc(CUR.sym)})<input id="ram" inputmode="decimal" placeholder="0,00" value="${esc(R.am)}"></label></div>
-  <div class="grid2"><label class="f">${R.t==='t'?'Dal conto':R.t==='e'?'Sul conto':'Dal conto'}<select id="rac">${acc.map(a=>opt(a.name,a.name,a.name===R.ac)).join('')}</select></label>
-  ${R.t==='t'?`<label class="f">Al conto<select id="rto">${opt('','Scegli…',!R.to)}${acc.map(a=>opt(a.name,a.name,a.name===R.to)).join('')}</select></label>`
-  :`<label class="f">Categoria<select id="rc">${cs.map(c=>opt(c.name,c.name,c.name===R.c)).join('')}</select></label>`}</div>
+  ${R.t==='t'?'<p class="small" style="margin:0 0 12px">Trasferimento interno già esistente: resta registrato senza influire su entrate, spese o patrimonio.</p>'
+  :`<label class="f">Categoria<select id="rc">${cs.map(c=>opt(c.name,c.name,c.name===R.c)).join('')}</select></label>`}
   ${R.t==='t'?'':`<label class="f">Sottocategoria<select id="rs">${opt('','Nessuna',!R.s)}${subs.map(x=>opt(x,x,x===R.s)).join('')}</select></label>`}
   <label class="f">Nota<input id="rn" maxlength="120" placeholder="Facoltativa" value="${esc(R.n)}"></label>
   <label class="f" style="flex-direction:row;align-items:center;gap:10px"><input type="checkbox" id="rv" ${R.v?'checked':''}> <span>L’importo cambia ogni volta (bollette): ti chiederò di controllarlo</span></label>
@@ -2661,7 +2698,7 @@ function sRecEdit(){
 async function saveRec(){
   const R=S.R,v=parseNum(R.am);
   if(!(v>0)) return toast('Inserisci un importo');
-  if(R.t==='t'&&(!R.to||R.ac===R.to)) return toast('Scegli due conti diversi');
+  if(R.t==='t'&&(!R.to||R.ac===R.to)) return toast('Trasferimento non valido');
   if(R.t!=='t'&&!R.c) return toast('Scegli una categoria');
   if(!/^\d{4}-\d{2}-\d{2}$/.test(R.start)) return toast('Scegli la data di inizio');
   if(R.end&&R.end<R.start) return toast('La fine deve essere dopo l’inizio');
@@ -2673,7 +2710,7 @@ async function saveRec(){
 }
 
 /* obiettivi di risparmio */
-const goalCur=g=>g.ac?Math.max(0,balances()[g.ac]||0):Math.max(0,g.saved||0);
+const goalCur=g=>Math.max(0,g.saved||0);
 function goalInfo(g){
   const cur=goalCur(g),left=Math.max(0,g.m-cur),p=g.m?Math.min(1,cur/g.m):0;
   let txt;
@@ -2686,7 +2723,7 @@ function goalInfo(g){
 function sGoals(){
   const L=S.meta.goals||[];
   return sheetShell('Obiettivi di risparmio',`${backBtn()}
-  <p class="small" style="margin:0 0 12px">Scegli una cifra da mettere da parte. Se colleghi l’obiettivo a un conto, l’avanzamento è il saldo di quel conto; altrimenti aggiorni tu quanto hai messo da parte. Non limita le spese.</p>
+  <p class="small" style="margin:0 0 12px">Scegli una cifra da mettere da parte e aggiorna tu quanto hai già accantonato. Non limita le spese.</p>
   ${L.length?L.map((g,i)=>{const o=goalInfo(g);return `<button class="lrow col" data-act="goaledit" data-i="${i}"><span class="gh"><b>${esc(g.name)}</b><span class="num">${fmtE(o.cur)} / ${fmtE(g.m)}</span></span><span class="gbar"><i style="width:${Math.round(o.p*100)}%"></i></span><span class="s">${Math.round(o.p*100)}% · ${o.txt}</span></button>`}).join(''):'<p class="empty">Nessun obiettivo.</p>'}
   <button class="btn pri" style="width:100%;margin-top:6px" data-act="goalnew">${ic('plus',20)} Nuovo obiettivo</button>`);
 }
@@ -2698,15 +2735,14 @@ function sGoalEdit(){
   <label class="f">Nome<input id="gn" maxlength="40" placeholder="Es. Vacanza" value="${esc(G.name)}"></label>
   <div class="grid2"><label class="f">Da raggiungere (${esc(CUR.sym)})<input id="gam" inputmode="decimal" placeholder="0,00" value="${esc(G.am)}"></label>
   <label class="f">Entro il (facoltativo)<input type="date" id="gby" value="${G.by}" max="2100-12-31"></label></div>
-  <label class="f">Collegato al conto<select id="gac">${opt('','Nessuno: aggiorno io',!G.ac)}${acc.map(a=>opt(a.name,a.name,a.name===G.ac)).join('')}</select></label>
-  ${G.ac?`<p class="small" style="margin:0 0 12px">L’avanzamento è il saldo attuale del conto ${esc(G.ac)}.</p>`:`<label class="f">Messo da parte finora (${esc(CUR.sym)})<input id="gsv" inputmode="decimal" placeholder="0,00" value="${esc(G.sv)}"></label>`}
+  <label class="f">Messo da parte finora (${esc(CUR.sym)})<input id="gsv" inputmode="decimal" placeholder="0,00" value="${esc(G.sv)}"></label>
   <div class="row"><button class="btn pri" data-act="goalsave">Salva</button>${G.i!=null?`<button class="btn dng" data-act="goaldel">${S.confirm==='goaldel'?'Sì, elimina':'Elimina'}</button>`:''}</div>`);
 }
 async function saveGoal(){
   const G=S.G,v=parseNum(G.am),sv=parseNum(G.sv);
   if(!G.name.trim()) return toast('Scrivi un nome');
   if(!(v>0)) return toast('Inserisci la cifra da raggiungere');
-  const g={id:G.id||('g'+Date.now().toString(36)),name:G.name.trim().slice(0,40),m:Math.round(v*100),ac:G.ac||'',saved:G.ac?0:Math.round((sv>0?sv:0)*100),by:G.by||''};
+  const g={id:G.id||('g'+Date.now().toString(36)),name:G.name.trim().slice(0,40),m:Math.round(v*100),ac:'',saved:Math.round((sv>0?sv:0)*100),by:G.by||''};
   const L=S.meta.goals||(S.meta.goals=[]);
   if(G.i==null) L.push(g); else L[G.i]=g;
   S.G=null;S.sheet='goals';S.confirm='';renderSheet();
@@ -2743,7 +2779,7 @@ function makePDF(o){
     y-=12;
   }
   const cw=[56,128,92,0,70];cw[3]=PW-2*M-cw[0]-cw[1]-cw[2]-cw[4];
-  const head=()=>{BG(y-4,16);let x=M+3;T(x,y,'Data',8.5,true);x+=cw[0];T(x,y,'Categoria',8.5,true);x+=cw[1];T(x,y,'Conto',8.5,true);x+=cw[2];T(x,y,'Nota',8.5,true);T(PW-M-3,y,'Importo',8.5,true,true);y-=18};
+  const head=()=>{BG(y-4,16);let x=M+3;T(x,y,'Data',8.5,true);x+=cw[0];T(x,y,'Categoria',8.5,true);x+=cw[1];T(x,y,'Tipo',8.5,true);x+=cw[2];T(x,y,'Nota',8.5,true);T(PW-M-3,y,'Importo',8.5,true,true);y-=18};
   if(y<120) newPage();
   T(M,y,'Movimenti ('+o.rows.length.toLocaleString('it-IT')+')',12,true);y-=18;head();
   for(const r of o.rows){
@@ -2774,7 +2810,6 @@ function xpDesc(){
   d.push(glob?'Tutto l’archivio':'Periodo: '+(S.per.k==='m'?MESI_L[S.per.m-1]+' '+S.per.y:perLabel().toLowerCase()));
   if(S.per.k==='m'&&mst()>1&&!glob){const r=perRange();d[0]+=' ('+dShort(r.from)+' – '+dShort(r.to)+')'}
   if(q) d.push('Ricerca: “'+S.q.trim()+'”');
-  if(S.fa) d.push('Conto: '+S.fa);
   if(S.ftp) d.push('Tipo: '+{u:'spese',e:'entrate',t:'trasferimenti'}[S.ftp]);
   if(S.fc) d.push('Categoria: '+S.fc);
   if(S.ft) d.push('Tag: '+S.ft);
@@ -2793,8 +2828,8 @@ function xpPDF(){
   if(Object.keys(sm.u).length) secs.push({title:'Spese per categoria',rows:catRows(sm.u,sm.tu)});
   if(Object.keys(sm.e).length) secs.push({title:'Entrate per categoria',rows:catRows(sm.e,sm.te)});
   return makePDF({title:'Report movimenti',sub:xpDesc().concat(['Creato il '+dShort(TODAY)+' · '+l.length.toLocaleString('it-IT')+' movimenti']),
-    tiles:[['Entrate',fmtE(sm.te)],['Uscite',fmtE(sm.tu)],['Saldo',fmtE(sm.te-sm.tu)]],secs,
-    rows:l.map(x=>[dShort(x.d),txTitle(x),x.t==='t'?x.ac+' > '+x.to:x.ac,x.n,(x.t==='u'?'-':x.t==='e'?'+':'')+fmtE(x.m)])});
+    tiles:[['Entrate',fmtE(sm.te)],['Uscite',fmtE(sm.tu)],['Bilancio',fmtE(sm.te-sm.tu)]],secs,
+    rows:l.map(x=>[dShort(x.d),txTitle(x),{u:'Spesa',e:'Entrata',t:'Trasferimento',i:'Investimento'}[x.t],x.n,(x.t==='u'?'-':x.t==='e'?'+':'')+fmtE(x.m)])});
 }
 async function xpDo(kind){
   const {l}=txList(); if(!l.length||S.xpBusy) return;
@@ -2835,23 +2870,7 @@ function sSort(){
 
 /* andamento del patrimonio */
 function nwSeries(){
-  const incA=S.meta.accounts.filter(a=>a.inc),inc=new Set(incA.map(a=>a.name));
-  let cum=incA.reduce((t,a)=>t+a.open,0);
-  const list=S.tx.filter(x=>x.d<=TODAY).sort(cmpTx);
-  if(!list.length) return [];
-  const out=[]; let i=0;
-  for(let k=list[0].d.slice(0,7);k<=TODAY.slice(0,7);k=addMonths(k,1)){
-    const end=k+'-31';
-    while(i<list.length&&list[i].d<=end){
-      const x=list[i++];
-      if(x.t==='e'){if(inc.has(x.ac))cum+=x.m}
-      else if(x.t==='u'){if(inc.has(x.ac))cum-=x.m}
-      else if(x.t==='i'){if(inc.has(x.ac))cum+=x.s==='buy'?-x.m:x.m}
-      else{if(inc.has(x.ac))cum-=x.m;if(inc.has(x.to))cum+=x.m}
-    }
-    out.push({k,v:cum});
-  }
-  return out;
+  return inv().snaps.slice().sort((a,b)=>a.k<b.k?-1:1).map(x=>({k:x.k,v:x.total}));
 }
 function nwChart(pts){
   const W=360,H=230,top=14,L=52,R=12,ph=H-top-30,pw=W-L-R;
@@ -2915,7 +2934,7 @@ function sCT(){
 }
 function sNW(){
   const all=nwSeries();
-  if(!all.length) return sheetShell('Andamento del patrimonio',`${backBtn()}<p class="empty">Nessun dato da mostrare.</p>`);
+  if(all.length<2) return sheetShell('Andamento del patrimonio',`${backBtn()}<p class="empty">Lo storico si costruisce con gli snapshot mensili automatici del patrimonio.</p>`);
   const ys=[...new Set(all.map(p=>+p.k.slice(0,4)))].sort((a,b)=>b-a),R=S.nwR;
   let pts=R==='12'?all.slice(-12):/^\d{4}$/.test(R)?all.filter(p=>p.k.startsWith(R)):all;
   if(!pts.length) pts=all;
@@ -2925,7 +2944,7 @@ function sNW(){
   <div class="fchips">${chip('all','Tutto')}${chip('12','12 mesi')}${ys.map(y=>chip(String(y),String(y))).join('')}</div>
   <div class="tiles sm"><div class="tile">Attuale<b class="num"${fitA(fmtE(last.v),16,9)}>${fmtE(last.v)}</b></div><div class="tile">Variazione<b class="num ${d>=0?'pos':'neg'}"${fitA((d>=0?'+':'')+fmtE(d),16,9)}>${d>=0?'+':''}${fmtE(d)}</b></div><div class="tile">Massimo<b class="num"${fitA(fmtE(mx.v),16,9)}>${fmtE(mx.v)}</b></div></div>
   <div class="chart">${nwChart(pts)}</div>
-  <p class="small">Somma dei conti inclusi nel totale, a fine di ogni mese. La variazione è calcolata dal primo mese mostrato (${MESI[+first.k.slice(5)-1]} ${first.k.slice(0,4)}).</p>`);
+  <p class="small">Patrimonio totale dagli snapshot mensili automatici. La variazione è calcolata dal primo mese mostrato (${MESI[+first.k.slice(5)-1]} ${first.k.slice(0,4)}).</p>`);
 }
 
 /* riepilogo per la dichiarazione dei redditi */
@@ -2995,11 +3014,11 @@ function safetyBlock(){
   return `<div class="sec">Copia di sicurezza</div><p class="small" style="margin:0 0 10px">Prima di importare, sostituire o cancellare i dati, l’app ne salva da sola una copia. ${o?`Ultima: <b>${esc(o.label)}</b>, il ${new Date(o.at).toLocaleDateString('it-IT',{day:'numeric',month:'long',year:'numeric'})}, con <span class="num">${o.tx.length.toLocaleString('it-IT')}</span> movimenti.`:'Nessuna copia finora.'}</p>`+
   (o?(S.confirm==='rest'?`<div class="row"><button class="btn pri" data-act="restok">Sì, ripristina</button><button class="btn" data-act="restcancel">Annulla</button></div><p class="small" style="margin-top:8px">I dati di adesso verranno a loro volta salvati come copia di sicurezza.</p>`:`<button class="btn" data-act="rest">Ripristina questa copia</button>`):'');
 }
-const HOME_LABELS={confronto:'Spese vs mese scorso',previsione:'Previsione fine mese',patrimonio:'Patrimonio',modelli:'Modelli rapidi',scadenze:'Prossime scadenze',recenti:'Ultimi movimenti'};
+const HOME_LABELS={confronto:'Spese vs mese scorso',previsione:'Previsione fine mese',composizione:'Composizione patrimonio',modelli:'Modelli rapidi',scadenze:'Prossime scadenze',recenti:'Ultimi movimenti'};
 function sHomeLayout(){
   const L=look().home;
   return sheetShell('Personalizza la Home',`<button class="btn sm" data-act="disp" style="margin-bottom:10px">‹ Visualizzazione</button>
-  <p class="small" style="margin:0 0 12px">Sposta le card con le frecce o nascondile con l’occhio. Il saldo in alto resta sempre.</p>
+  <p class="small" style="margin:0 0 12px">Sposta le card con le frecce o nascondile con l’occhio. Il patrimonio in alto resta sempre.</p>
   ${L.order.map((k,i)=>`<div class="lrow hlrow"><span class="grow"><b>${HOME_LABELS[k]}</b>${L.hidden.includes(k)?'<span class="s">Nascosta</span>':''}</span>
     <button class="ib sm" data-act="hlup" data-v="${k}" aria-label="Sposta su" ${i?'':'disabled style="opacity:.3"'}><svg class="i" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
     <button class="ib sm" data-act="hldn" data-v="${k}" aria-label="Sposta giù" ${i<L.order.length-1?'':'disabled style="opacity:.3"'}>${ic('down')}</button>
@@ -3013,14 +3032,13 @@ function sSettings(){
   <div class="sec">Organizza</div>
   <button class="lrow" data-act="cats" data-v="u"><span>Categorie delle spese</span>${ic('chev')}</button>
   <button class="lrow" data-act="cats" data-v="e"><span>Categorie delle entrate</span>${ic('chev')}</button>
-  <button class="lrow" data-act="tab" data-v="acc"><span>Conti</span>${ic('chev')}</button>
   <div class="sec">Aspetto</div>
   <button class="lrow" data-act="disp"><span>Valuta, formato e mese<span class="s num">${fmtE(-123456790)}</span></span>${ic('chev')}</button>
   <div class="sec">Strumenti</div>
   <button class="lrow" data-act="rec"><span>Movimenti ricorrenti<span class="s">${(S.meta.rec||[]).length?(S.meta.rec.length+(S.meta.rec.length===1?' regola attiva':' regole attive')):'Affitto, abbonamenti, rate: si creano da soli'}</span></span>${ic('chev')}</button>
   <button class="lrow" data-act="goals"><span>Obiettivi di risparmio<span class="s">${(S.meta.goals||[]).length?(S.meta.goals.length+(S.meta.goals.length===1?' obiettivo':' obiettivi')):'Una cifra da mettere da parte, con avanzamento'}</span></span>${ic('chev')}</button>
   <button class="lrow" data-act="tab" data-v="pat"><span>Investimenti e patrimonio<span class="s">Posizioni, PAC, cedole, totale complessivo</span></span>${ic('chev')}</button>
-  <button class="lrow" data-act="nw"><span>Andamento dei conti<span class="s">Il totale dei conti mese per mese</span></span>${ic('chev')}</button>
+  <button class="lrow" data-act="nw"><span>Andamento del patrimonio<span class="s">Snapshot mensili del totale</span></span>${ic('chev')}</button>
   <button class="lrow" data-act="tax"><span>Riepilogo per la dichiarazione<span class="s">Spese sanitarie e donazioni, anno per anno</span></span>${ic('chev')}</button>
   <button class="lrow" data-act="tpls"><span>Modelli rapidi<span class="s">${(S.meta.tpl||[]).length?(S.meta.tpl.length+(S.meta.tpl.length===1?' modello':' modelli'))+' dalla Home con un tocco':'Movimenti frequenti con un tocco'}</span></span>${ic('chev')}</button>
   <div class="sec">Privacy</div>
@@ -3116,36 +3134,6 @@ async function saveCat(){
   await persistMeta(); if(months.size) await persist([...months]);
 }
 
-/* conti */
-function sAcc(){
-  const E=S.EA,isNew=E.orig==null;
-  return sheetShell(isNew?'Nuovo conto':'Modifica conto',`
-  <label class="f">Nome<input id="an2" value="${esc(E.name)}" maxlength="40" autocomplete="off"></label>
-  <label class="f">${isNew?'Saldo iniziale':'Saldo attuale'} (${esc(CUR.sym)})<input id="ab2" inputmode="decimal" value="${esc(E.bal)}" autocomplete="off"></label>
-  <button class="lrow" data-act="einc" style="margin-top:4px"><span>Includi nel totale<span class="s">Il totale in alto somma i conti con l’interruttore acceso.</span></span><span class="sw${E.inc?' on':''}" role="switch" aria-checked="${E.inc}"></span></button>
-  <div class="row" style="margin-top:12px"><button class="btn pri" data-act="saveacc">Salva</button>${isNew?'':`<button class="btn" data-act="accmov">Vedi movimenti</button><button class="btn dng" data-act="delacc">${S.confirm==='delacc'?'Tocca ancora per eliminare':'Elimina'}</button>`}</div>`);
-}
-async function saveAcc(){
-  const E=S.EA,name=E.name.trim(),isNew=E.orig==null;
-  if(!name) return toast('Dai un nome al conto');
-  if(S.meta.accounts.some(a=>a.name===name&&a.name!==E.orig)) return toast('Esiste già un conto con questo nome');
-  const val=E.bal.trim()===''?0:parseNum(E.bal);
-  if(val==null) return toast('Saldo non valido');
-  const months=new Set();
-  if(isNew) S.meta.accounts.push({name,open:Math.round(val*100),inc:E.inc});
-  else{
-    const a=S.meta.accounts.find(k=>k.name===E.orig),cur=balances()[E.orig]||0;
-    if(E.bal!==E.bal0) a.open+=Math.round(val*100)-cur;
-    a.inc=E.inc;
-    if(name!==E.orig){for(const x of S.tx){let ch=false;if(x.ac===E.orig){x.ac=name;ch=true}if(x.to===E.orig){x.to=name;ch=true}if(ch)months.add(x.d.slice(0,7))}a.name=name;if(S.fa===E.orig)S.fa=name;if(S.lastAcc===E.orig)S.lastAcc=name;
-      (S.meta.tpl||[]).forEach(t=>{if(t.ac===E.orig)t.ac=name});
-      (S.meta.rec||[]).forEach(r=>{if(r.ac===E.orig)r.ac=name;if(r.to===E.orig)r.to=name});
-      (S.meta.goals||[]).forEach(g=>{if(g.ac===E.orig)g.ac=name})}
-  }
-  closeSheet();render();toast('Conto salvato',true);
-  await persistMeta(); if(months.size) await persist([...months]);
-}
-
 /* importazione */
 async function handleFile(f){
   if(!f) return;
@@ -3172,7 +3160,7 @@ function sImp(){
   const dI=d=>d.slice(8)+'/'+d.slice(5,7)+'/'+d.slice(0,4),empty=!S.tx.length;
   return sheetShell('Importa movimenti',`
   <p style="margin:4px 0 10px"><b>${esc(I.name)}</b></p>
-  <div class="lrow" style="display:block"><div class="num">${I.tx.length.toLocaleString('it-IT')} movimenti</div><div class="small">dal ${dI(ds[0])} al ${dI(ds[ds.length-1])}</div><div class="small num" style="margin-top:6px">Entrate ${fmtE(e)} · Uscite ${fmtE(u)}</div>${I.bal?`<div class="small" style="margin-top:6px">Saldi dei conti inclusi: ${Object.keys(I.bal).length}</div>`:''}${I.bad?`<div class="small" style="margin-top:6px">${I.bad} righe ignorate</div>`:''}</div>
+  <div class="lrow" style="display:block"><div class="num">${I.tx.length.toLocaleString('it-IT')} movimenti</div><div class="small">dal ${dI(ds[0])} al ${dI(ds[ds.length-1])}</div><div class="small num" style="margin-top:6px">Entrate ${fmtE(e)} · Uscite ${fmtE(u)}</div>${I.bal?`<div class="small" style="margin-top:6px">Dati di partenza inclusi: ${Object.keys(I.bal).length}</div>`:''}${I.bad?`<div class="small" style="margin-top:6px">${I.bad} righe ignorate</div>`:''}</div>
   <div class="row" style="margin-top:8px"><button class="btn pri" data-act="doimp" data-v="merge">${empty?'Importa':'Unisci ai dati esistenti'}</button>${empty?'':`<button class="btn dng" data-act="doimp" data-v="replace">Sostituisci tutto</button>`}<button class="btn" data-act="close">Annulla</button></div>
   <p class="small" style="margin-top:10px">${empty?'':'Unire non duplica i movimenti già presenti. '}${I.bal&&!empty?'I saldi del file vengono usati solo con “Sostituisci tutto”.':''}</p>`);
 }
@@ -3235,31 +3223,36 @@ function plannedBetween(fromExcl,toIncl,incSet){
 }
 function monthForecast(){
   const cur=curPer(),r=monthRangeOf(cur.y,cur.m);
-  const b=balances(),inc=S.meta.accounts.filter(a=>a.inc);
-  const balance=inc.reduce((t,a)=>t+(b[a.name]||0),0);
-  const incSet=new Set(inc.map(a=>a.name));
-  const soFar=S.tx.filter(x=>x.d>=r.from&&x.d<=TODAY&&incSet.has(x.ac));
-  const sm=sumEU(soFar);
-  const planned=plannedBetween(TODAY,r.to,incSet);
+  const P=patNow();
+  const sm=sumEU(S.tx.filter(x=>x.d>=r.from&&x.d<=TODAY));
+  const planned=plannedBetween(TODAY,r.to,null);
   const daysTotal=daysBetween(r.from,r.to)+1;
   const daysElapsed=Math.min(daysTotal,Math.max(1,daysBetween(r.from,TODAY)+1));
-  const fc=forecastCalc({balance,spentSoFar:sm.u,earnedSoFar:sm.e,daysElapsed,daysTotal,
-    plannedIn:planned.pin,plannedOut:planned.pout});
-  return {cur,r,balance,sm,planned,fc,daysTotal,daysElapsed,incNames:[...incSet]};
+  /* ultimi 6 mesi completi prima di questo; mesi prima del primo
+     movimento esclusi, mesi vuoti dentro lo storico contano 0 */
+  const firstTx=S.tx.reduce((a,x)=>x.d<a?x.d:a,'9999-12-31');
+  const history=[];
+  for(let i=6;i>=1;i--){
+    const k=addMonths(cur.y+'-'+pad(cur.m),-i),pr=monthRangeOf(+k.slice(0,4),+k.slice(5,7));
+    if(pr.to<firstTx) continue;
+    history.push(sumEU(S.tx.filter(x=>x.d>=pr.from&&x.d<=pr.to)).net);
+  }
+  const pf=patForecastCalc({patrimonio:P.total,history,currentNet:sm.net,daysElapsed,daysTotal});
+  return {cur,r,P,sm,planned,pf,history,daysTotal,daysElapsed};
 }
 function tplCard(t){
   const c=catOf(t.t,t.c)||{color:'#6b6e80',icon:'tag'};
   return `<button class="tpl" data-act="tpluse" data-id="${esc(t.id)}" style="--c:${c.color}">
     <span class="ti">${ic(catIcon(c),22)}</span>
     <b>${esc(t.name)}</b><span class="num">${t.m?fmtE(t.m):'importo a scelta'}</span>
-    <span>${esc(t.c)} · ${esc(t.ac)}</span></button>`;
+    <span>${esc(t.c)}</span></button>`;
 }
 function vHome(v){
   const F=monthForecast(),cur=F.cur;
   const pm=addMonths(cur.y+'-'+pad(cur.m),-1);
   const pr=monthRangeOf(+pm.slice(0,4),+pm.slice(5,7));
   const monthName=MESI_L[cur.m-1];
-  const cmp=spendCompare(S.tx,F.r.from,TODAY,pr.from,pr.to,addDays,daysBetween,F.incNames);
+  const cmp=spendCompare(S.tx,F.r.from,TODAY,pr.from,pr.to,addDays,daysBetween,null);
   const ps={u:cmp.prev};
   const dSpend=cmp.delta;
   const prevName=MESI_L[+pm.slice(5,7)-1][0].toUpperCase()+MESI_L[+pm.slice(5,7)-1].slice(1);
@@ -3273,8 +3266,9 @@ function vHome(v){
   const tpl=S.meta.tpl||[];
   v.innerHTML=`
   <section class="hero">
-    <div class="hl2">Saldo conti inclusi · ${monthName} ${cur.y}</div>
-    <div class="hv2 num" data-cu="${F.balance}"${fitA(fmtE(F.balance),44,12)}>${fmtE(F.balance)}</div>
+    <div class="hl2">Patrimonio totale · ${monthName} ${cur.y}</div>
+    <div class="hv2 num" data-cu="${F.P.total}"${fitA(fmtE(F.P.total),44,12)}>${fmtE(F.P.total)}</div>
+    <div class="hs">Investimenti <b class="num">${fmtE(F.P.inv)}</b> · liquidità <b class="num">${fmtE(F.P.liq)}</b>${patVar(1)?' · mese <b class="num '+(patVar(1).d>=0?'pos':'neg')+'">'+signE(patVar(1).d)+'</b>':''}</div>
     <div class="hs">${saved>=0?'Hai messo da parte':'Sei sotto di'} <b class="num">${fmtE(Math.abs(saved))}</b> questo mese</div>
     ${F.sm.e>0?`<div class="hbar"><i style="width:${Math.min(100,Math.round(F.sm.u/F.sm.e*100))}%"></i></div><div class="hbarlab"><span>Spese sul reddito del mese</span><span class="num">${Math.round(F.sm.u/F.sm.e*100)}%</span></div>`:''}
     <div class="hrow2">
@@ -3288,14 +3282,14 @@ function vHome(v){
     confronto:`<section class="card"><h3>Spese vs mese scorso</h3>
       <div class="bigv num ${dSpend>0?'neg':'pos'}"${fitA((dSpend>0?'+':dSpend<0?'−':'')+fmtE(Math.abs(dSpend)),30,8)}>${dSpend>0?'+':dSpend<0?'−':''}${fmtE(Math.abs(dSpend))}</div>
       <p class="small" style="margin:4px 0 0">${cmpNote}</p></section>`,
-    previsione:`<section class="card"><h3>Previsione fine mese</h3>
-      <div class="bigv num ${F.fc.projBalance<0?'neg':''}"${fitA(fmtE(F.fc.projBalance),30,8)}>${fmtE(F.fc.projBalance)}</div>
-      <p class="small" style="margin:4px 0 0">Saldo previsto il ${+F.r.to.slice(8)} ${MESI[+F.r.to.slice(5,7)-1]}. <button data-act="fcinfo" style="color:var(--accent);font-weight:600;padding:8px 4px;margin:-8px 0">Come è calcolata</button></p></section>`,
-    patrimonio:(()=>{const I=inv();if(!I.pos.length&&!I.manual.length)return `<section class="card"><h3>Patrimonio</h3><p class="small" style="margin:4px 0 8px">Investimenti, pensione e totale complessivo in una vista.</p><button class="btn sm pri" data-act="tab" data-v="pat">Apri Patrimonio</button></section>`;
-      const P=patNow(),vm=patVar(1);
-      return `<button class="card" data-act="tab" data-v="pat" style="width:100%;text-align:left"><h3>Patrimonio totale</h3>
-      <div class="bigv num"${fitA(fmtE(P.total),30,11)}>${fmtE(P.total)}</div>
-      <p class="small" style="margin:4px 0 0">Investimenti ${fmtE(P.inv)} · liquidità ${P.liqMode==='manuale'?'manuale':'conti'} ${fmtE(P.liq)} · guadagno <span class="num ${P.gain>=0?'pos':'neg'}">${signE(P.gain)}</span>${vm?' · mese <span class="num '+(vm.d>=0?'pos':'neg')+'">'+signE(vm.d)+'</span>':''}</p></button>`})(),
+    previsione:`<section class="card"><h3>Patrimonio previsto fine mese</h3>
+      <div class="bigv num ${F.pf.proj<0?'neg':''}"${fitA(fmtE(F.pf.proj),30,8)}>${fmtE(F.pf.proj)}</div>
+      <p class="small" style="margin:4px 0 0">Stima al ${+F.r.to.slice(8)} ${MESI[+F.r.to.slice(5,7)-1]}. <button data-act="fcinfo" style="color:var(--accent);font-weight:600;padding:8px 4px;margin:-8px 0">Come è calcolata</button></p></section>`,
+    composizione:(()=>{const I=inv();if(!I.pos.length&&!I.manual.length)return `<section class="card"><h3>Composizione patrimonio</h3><p class="small" style="margin:4px 0 8px">Investimenti, pensione e totale complessivo in una vista.</p><button class="btn sm pri" data-act="tab" data-v="pat">Apri Patrimonio</button></section>`;
+      const P=F.P;
+      return `<button class="card" data-act="tab" data-v="pat" style="width:100%;text-align:left"><h3>Composizione patrimonio</h3>
+      ${allocBar([{l:'Fondo lungo termine',v:P.lungo,c:'#26a69a'},{l:'Fondo casa',v:P.casa,c:'#f5a623'},{l:'Liquidità',v:P.liq,c:'#3fa4f0'},{l:'Fondi pensione',v:P.pens,c:'#8e44ad'},{l:'Crediti',v:P.cred,c:'#7cb342'},{l:'Altro',v:P.altro,c:'#607d8b'}],Math.max(1,P.lungo+P.casa+P.liq+P.pens+P.cred+P.altro))}
+      <p class="small" style="margin:6px 0 0">Guadagno investimenti <span class="num ${P.gain>=0?'pos':'neg'}">${signE(P.gain)}</span></p></button>`})(),
     modelli:`<div class="sec2"><h3>Modelli rapidi</h3><button data-act="tpls">Gestisci</button></div>
   ${tpl.length?`<div class="tplrow">${tpl.map(tplCard).join('')}</div>`
     :`<button class="lrow" data-act="tplnew"><span>${ic('tpl',20)} Crea il primo modello<span class="s">Es. caffè, spesa, benzina: un tocco e il movimento è registrato</span></span>${ic('chev')}</button>`}`,
@@ -3303,7 +3297,7 @@ function vHome(v){
   <section class="card" style="padding-top:6px;padding-bottom:6px">
   ${next.length?next.map(it=>{const c=catOf(it.t,it.cat)||{color:'#6b6e80',icon:'calg'};
     return `<div class="nextrow"><span class="ico" style="--c:${c.color}">${ic(catIcon(c),20)}</span>
-    <span class="grow"><b>${esc(it.title)}</b><span>${longDate(it.d)} · ${esc(it.ac)}${it.rec?' · ricorrente':''}</span></span>
+    <span class="grow"><b>${esc(it.title)}</b><span>${longDate(it.d)}${it.rec?' · ricorrente':''}</span></span>
     <b class="num ${it.t==='e'?'pos':'neg'}">${it.t==='e'?'+':'−'}${fmtE(it.m)}</b></div>`}).join('')
     :emptyHtml('Nessuna scadenza','Entro fine mese non hai pagamenti pianificati.')}
   </section>`,
@@ -3320,23 +3314,20 @@ function vHome(v){
   v.innerHTML+=body;
 }
 function sForecast(){
-  const F=monthForecast(),fc=F.fc;
+  const F=monthForecast(),pf=F.pf;
   const row=(l,val,cls)=>`<div class="nextrow"><span class="grow"><b>${l}</b></span><b class="num ${cls||''}">${val}</b></div>`;
-  return sheetShell('Previsione fine mese',`
-  <p class="small" style="margin:0 0 12px">È una stima, non una promessa: parte dal saldo di oggi, aggiunge e toglie ciò che è già pianificato, e per il resto usa il tuo ritmo di spesa di questo mese.</p>
+  const sgn=c=>(c<0?'−':'+')+fmtE(Math.abs(c));
+  return sheetShell('Patrimonio previsto fine mese',`
+  <p class="small" style="margin:0 0 12px">È una stima, non una promessa: patrimonio di oggi più il risparmio che manca per arrivare al tuo mese tipico.</p>
   <section class="card" style="padding-top:6px;padding-bottom:6px">
-  ${row('Saldo di oggi',fmtE(F.balance))}
-  ${row('Entrate pianificate entro fine mese','+'+fmtE(fc.plannedIn),'pos')}
-  ${row('Spese pianificate (ricorrenze e movimenti futuri)','−'+fmtE(fc.plannedOut),'neg')}
-  ${row('Spese al ritmo attuale ('+fmtE(fc.daily)+' al giorno × '+fc.remaining+' giorni)','−'+fmtE(fc.rhythm),'neg')}
-  ${row('Saldo previsto a fine mese',fmtE(fc.projBalance),fc.projBalance<0?'neg':'pos')}
+  ${row('Patrimonio di oggi',fmtE(F.P.total))}
+  ${row('Risparmio netto mediano ('+pf.months+(pf.months===1?' mese completo':' mesi completi')+')',sgn(pf.median),pf.median>=0?'pos':'neg')}
+  ${row('Già risparmiato questo mese (entrate − spese)',sgn(pf.currentNet),pf.currentNet>=0?'pos':'neg')}
+  ${row('Risparmio atteso nei '+pf.remaining+' giorni restanti',sgn(pf.expectedRemaining),pf.expectedRemaining>=0?'pos':'neg')}
+  ${row('Patrimonio previsto a fine mese',fmtE(pf.proj),pf.proj<0?'neg':'pos')}
   </section>
-  <section class="card" style="padding-top:6px;padding-bottom:6px">
-  ${row('Entrate previste nel mese',fmtE(fc.projIn),'pos')}
-  ${row('Spese previste nel mese',fmtE(fc.projSpend),'neg')}
-  ${row('Risparmio previsto',(fc.projNet<0?'−':'')+fmtE(Math.abs(fc.projNet)),fc.projNet<0?'neg':'pos')}
-  </section>
-  <p class="small">Il ritmo è la media delle spese dei primi ${F.daysElapsed} giorni del mese. Attenzione: il ritmo è una media di tutto il mese, quindi include anche l'effetto delle spese ricorrenti già passate; se una grossa ricorrenza è anche tra le pianificate, la stima può essere prudente (saldo previsto più basso del reale). Se fai una spesa grossa una tantum, la previsione si corregge da sola nei giorni dopo.</p>`);
+  <p class="small">La mediana usa gli ultimi ${pf.months} mesi completi (massimo 6) del risparmio netto, entrate meno spese: trasferimenti e acquisti di investimenti sono esclusi perché spostano soldi senza crearli. Il residuo atteso è la mediana corretta per quanto hai già risparmiato: se lo stipendio è già arrivato, resta soprattutto la spesa attesa; se manca, la stima lo include.</p>
+  <p class="small">Gli investimenti restano ai prezzi attuali: nessun rendimento di mercato inventato. Gli acquisti PAC spostano liquidità in investimenti e non cambiano il totale. Movimenti pianificati e ricorrenze entro fine mese: entrate ${fmtE(F.planned.pin)}, spese ${fmtE(F.planned.pout)} — sono già dentro il mese tipico, quindi non li sommo due volte.${pf.sufficient?'':' Storico ancora corto: con meno di 2 mesi completi la stima è molto approssimativa.'}</p>`);
 }
 /* modelli rapidi: gestione */
 function sTpls(){
@@ -3344,7 +3335,7 @@ function sTpls(){
   return sheetShell('Modelli rapidi',`${backBtn()}
   <p class="small" style="margin:0 0 12px">Movimenti frequenti da registrare con un tocco dalla Home. Se lasci l’importo vuoto, al tocco si apre la schermata del movimento già compilata.</p>
   ${L.length?L.map(t=>{const c=catOf(t.t,t.c)||{color:'#6b6e80',icon:'tag'};
-    return `<button class="lrow" data-act="tpledit" data-id="${esc(t.id)}"><span><b>${esc(t.name)}</b><span class="s">${t.t==='e'?'Entrata':'Spesa'} · ${esc(t.c)}${t.s?' ('+esc(t.s)+')':''} · ${esc(t.ac)}</span></span><span class="num">${t.m?fmtE(t.m):'a scelta'}</span></button>`}).join('')
+    return `<button class="lrow" data-act="tpledit" data-id="${esc(t.id)}"><span><b>${esc(t.name)}</b><span class="s">${t.t==='e'?'Entrata':'Spesa'} · ${esc(t.c)}${t.s?' ('+esc(t.s)+')':''}</span></span><span class="num">${t.m?fmtE(t.m):'a scelta'}</span></button>`}).join('')
     :'<p class="empty">Nessun modello ancora.</p>'}
   <button class="btn pri" style="width:100%;margin-top:6px" data-act="tplnew">${ic('plus',20)} Nuovo modello</button>`);
 }
@@ -3356,8 +3347,7 @@ function sTplEdit(){
   <label class="f">Nome<input id="tpn" maxlength="40" placeholder="Es. Caffè al bar" value="${esc(T.name)}"></label>
   <div class="grid2"><label class="f">Tipo<select id="tpt">${opt('u','Spesa',T.t==='u')}${opt('e','Entrata',T.t==='e')}</select></label>
   <label class="f">Importo (${esc(CUR.sym)}, facoltativo)<input id="tpam" inputmode="decimal" placeholder="a scelta" value="${esc(T.am)}"></label></div>
-  <div class="grid2"><label class="f">Conto<select id="tpac">${acc.map(a=>opt(a.name,a.name,a.name===T.ac)).join('')}</select></label>
-  <label class="f">Categoria<select id="tpc">${cs.map(c=>opt(c.name,c.name,c.name===T.c)).join('')}</select></label></div>
+  <label class="f">Categoria<select id="tpc">${cs.map(c=>opt(c.name,c.name,c.name===T.c)).join('')}</select></label>
   <label class="f">Sottocategoria<select id="tps">${opt('','Nessuna',!T.s)}${subs.map(x=>opt(x,x,x===T.s)).join('')}</select></label>
   <label class="f">Nota<input id="tpnote" maxlength="120" placeholder="Facoltativa" value="${esc(T.n)}"></label>
   <div class="row"><button class="btn pri" data-act="tplsave">Salva</button>
@@ -3366,8 +3356,8 @@ function sTplEdit(){
 async function saveTpl(){
   const T=S.T,v=T.am.trim()===''?0:parseNum(T.am);
   if(v==null||v<0) return toast('Importo non valido');
-  const t=tplClean({id:T.id,name:T.name,t:T.t,m:Math.round(v*100),ac:T.ac,c:T.c,s:T.s,n:T.n});
-  if(!t) return toast('Servono nome, conto e categoria');
+  const t=tplClean({id:T.id,name:T.name,t:T.t,m:Math.round(v*100),ac:T.ac||defaultAcc(),c:T.c,s:T.s,n:T.n});
+  if(!t) return toast('Servono nome e categoria');
   const L=S.meta.tpl||(S.meta.tpl=[]),i=L.findIndex(x=>x.id===t.id);
   if(i>-1)L[i]=t;else L.push(t);
   S.T=null;S.sheet='tpls';S.confirm='';renderSheet();render();
@@ -3387,45 +3377,12 @@ async function useTpl(id){
 }
 /* grafici aggiuntivi per Analisi */
 function balTrendHtml(){
-  const incA=S.meta.accounts.filter(a=>a.inc);
-  const open=incA.reduce((t,a)=>t+a.open,0);
-  let buckets=[];
-  if(S.per.k==='m'){
-    const r=perRange(),n=daysBetween(r.from,r.to)+1;
-    for(let i=0;i<n;i++){const d=addDays(r.from,i);if(d>TODAY)break;buckets.push({k:d,end:d})}
-  }else{
-    let months=allMonths().filter(k=>k<=TODAY.slice(0,7));
-    if(S.per.k==='y')months=months.filter(k=>k.startsWith(S.per.y+'-'));
-    if(S.per.k==='c')months=months.filter(k=>k>=perRange().from.slice(0,7)&&k<=perRange().to.slice(0,7));
-    if(!months.length)return '';
-    buckets=months.map(k=>{const e=k+'-'+pad(daysIn(+k.slice(0,4),+k.slice(5,7)));return {k,end:e>TODAY?TODAY:e}});
-    if(buckets.length>36)buckets=buckets.slice(-36);
-  }
-  if(buckets.length<2)return '';
-  const pts=balanceSeries(S.tx.filter(x=>x.d<=TODAY),open,incA.map(a=>a.name),buckets);
-  const W=Math.max($('#view').clientWidth||340,300),H=170,top=12,L=52,R=10,ph=H-top-24,pw=W-L-R;
-  let mn=Math.min(...pts.map(p=>p.v)),mx=Math.max(...pts.map(p=>p.v));
-  if(mx===mn){mx+=100;mn-=100}
-  const step=niceStep(Math.max(100,mx-mn)/3),lo=Math.floor(mn/step)*step,hi=Math.ceil(mx/step)*step;
-  const Y=v=>top+ph-(v-lo)/(hi-lo||1)*ph,X=i=>L+pw*i/(pts.length-1);
-  let g='';
-  for(let vv=lo;vv<=hi+1e-6;vv+=step)g+=`<line class="${vv===0?'bs':'gl'}" x1="${L}" x2="${W-R}" y1="${Y(vv)}" y2="${Y(vv)}"/><text class="ax" x="${L-6}" y="${Y(vv)+4}" text-anchor="end">${NF0.format(vv/100)}</text>`;
-  const area='M'+X(0).toFixed(1)+' '+Y(pts[0].v).toFixed(1)+pts.map((p,i)=>'L'+X(i).toFixed(1)+' '+Y(p.v).toFixed(1)).join('')+'L'+X(pts.length-1).toFixed(1)+' '+(top+ph)+'L'+X(0).toFixed(1)+' '+(top+ph)+'Z';
-  g+=`<path d="${area}" fill="color-mix(in srgb,var(--pos) 16%,transparent)"/>`;
-  g+=`<path d="${pts.map((p,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(p.v).toFixed(1)).join('')}" fill="none" stroke="var(--pos)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`;
-  g+=`<circle cx="${X(pts.length-1)}" cy="${Y(pts[pts.length-1].v)}" r="4.5" fill="var(--pos)" stroke="var(--bg)" stroke-width="2"/>`;
-  const every=Math.max(1,Math.ceil(pts.length/12));
-  pts.forEach((p,i)=>{
-    if(i%every===0)g+=`<rect class="hit" x="${X(i)-pw/pts.length/2}" y="${top}" width="${Math.max(6,pw/pts.length)}" height="${ph+14}" data-tip="${esc(longDate(p.k.length===10?p.k:p.k+'-01')+'|Saldo '+fmtE(p.v))}"/>`;
-  });
+  const pts=nwSeries().slice(-24);
+  if(pts.length<2)return '';
   const d=pts[pts.length-1].v-pts[0].v;
-  const scrubData=pts.map((p,i)=>({x:X(i)/W*100,y:Y(p.v)/H*100,
-    lab:(p.k.length===10?longDate(p.k):MESI_L[+p.k.slice(5,7)-1]+' '+p.k.slice(0,4))+' · '+fmtE(p.v)}));
-  return `<section class="card"><h3>Andamento del saldo <span class="small num ${d>=0?'pos':'neg'}">${d>=0?'+':'−'}${fmtE(Math.abs(d))}</span></h3>
-  <div class="chart scrubwrap" style="margin:0" data-scrub='${esc(JSON.stringify(scrubData))}' data-l="${L/W}" data-pw="${pw/W}">
-  <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Andamento del saldo">${g}</svg>
-  <div class="scrubline"></div><div class="scrubdot"></div><div class="scrubtip"></div></div>
-  <p class="small" style="margin:2px 0 0">Conti inclusi nel totale, variazione dal primo punto mostrato (${pts[0].k.length===10?longDate(pts[0].k):MESI_L[+pts[0].k.slice(5,7)-1]+' '+pts[0].k.slice(0,4)}). Trascina il dito sulla linea per i valori.</p></section>`;
+  return `<section class="card"><h3>Andamento del patrimonio <span class="small num ${d>=0?'pos':'neg'}">${d>=0?'+':'−'}${fmtE(Math.abs(d))}</span></h3>
+  <div class="chart" style="margin:0">${nwChart(pts)}</div>
+  <p class="small" style="margin:2px 0 0">Snapshot mensili automatici del patrimonio totale, variazione dal primo mese mostrato (${MESI_L[+pts[0].k.slice(5,7)-1]} ${pts[0].k.slice(0,4)}).</p></section>`;
 }
 function heatHtml(){
   if(S.per.k!=='m')return '';
@@ -3534,7 +3491,7 @@ function vPat(v){
     <div class="hs">${vm?`Mese scorso <b class="num ${vm.d>=0?'pos':'neg'}">${signE(vm.d)}</b>`:''}${vm&&vy?' · ':''}${vy?`12 mesi <b class="num ${vy.d>=0?'pos':'neg'}">${signE(vy.d)}</b>`:(!vm&&!vy?'Lo storico si costruisce con gli snapshot mensili automatici':'')}</div>
     <div class="hrow2">
       <div class="hchip"><span>Investimenti</span><b class="num"${fitA(fmtE(P.inv),17.5,7.9)}>${fmtE(P.inv)}</b></div>
-      <div class="hchip"><span>Liquidità (${P.liqMode==='manuale'?'manuale':'conti'})</span><b class="num"${fitA(fmtE(P.liq),17.5,7.9)}>${fmtE(P.liq)}</b></div>
+      <div class="hchip"><span>Liquidità</span><b class="num"${fitA(fmtE(P.liq),17.5,7.9)}>${fmtE(P.liq)}</b></div>
       <div class="hchip"><span>Guadagno inv.</span><b class="num ${P.gain>=0?'pos':'neg'}"${fitA(signE(P.gain),17.5,7.9)}>${signE(P.gain)}</b></div>
     </div>
   </section>
@@ -3546,11 +3503,11 @@ function vPat(v){
   <section class="card"><h3>Composizione</h3>
     ${allocBar([
       {l:'Fondo lungo termine',v:P.lungo,c:'#26a69a'},{l:'Fondo casa',v:P.casa,c:'#f5a623'},
-      {l:P.liqMode==='manuale'?'Liquidità (manuale)':'Liquidità (conti inclusi)',v:P.liq,c:'#3fa4f0'},{l:'Fondi pensione',v:P.pens,c:'#8e44ad'},
+      {l:'Liquidità',v:P.liq,c:'#3fa4f0'},{l:'Fondi pensione',v:P.pens,c:'#8e44ad'},
       {l:'Crediti',v:P.cred,c:'#7cb342'},{l:'Altro',v:P.altro,c:'#607d8b'}],
       Math.max(1,P.lungo+P.casa+P.liq+P.pens+P.cred+P.altro))}
-    <button class="lrow" data-act="invliq" style="width:100%;text-align:left;margin-top:8px"><span><b>Liquidità (${P.liqMode==='manuale'?'manuale':'conti inclusi'})</b><span class="s">${P.liqMode==='manuale'?'Importo separato: i saldi dei conti non vengono sommati al patrimonio.':'Somma dei conti con interruttore acceso.'} Tocca per cambiare.</span></span><span class="num">${fmtE(P.liq)}</span></button>
-    <p class="small" style="margin:4px 0 0">Se nei conti hai già il valore degli investimenti, usa la liquidità manuale: conti e investimenti non si sommano due volte.${P.debt?` Debiti sottratti: <b class="num">${fmtE(P.debt)}</b>.`:''}</p>
+    <button class="lrow" data-act="invliq" style="width:100%;text-align:left;margin-top:8px"><span><b>Liquidità</b><span class="s">Importo separato che aggiorni tu. Tocca per cambiarlo.</span></span><span class="num">${fmtE(P.liq)}</span></button>
+    <p class="small" style="margin:4px 0 0">Acquisti, vendite e cedole registrati aggiornano la liquidità da soli.${P.debt?` Debiti sottratti: <b class="num">${fmtE(P.debt)}</b>.`:''}</p>
     ${I.priceAt?`<p class="small" style="margin:6px 0 0">Prezzi aggiornati il ${new Date(I.priceAt).toLocaleDateString('it-IT')} (${esc(I.priceSrc||'auto')}). ETF da Yahoo, bond da Teleborsa: chiusure giornaliere, non tempo reale. Il prezzo manuale di una posizione vale solo se più recente di quello automatico.</p>`:'<p class="small" style="margin:6px 0 0">Prezzi automatici non ancora scaricati: tocca “Aggiorna prezzi” o imposta il prezzo a mano nella posizione.</p>'}
   </section>
   ${I.houseTarget>0?`<section class="card"><h3>Fondo casa</h3>
@@ -3621,7 +3578,7 @@ function sInvPos(){
   <label class="f">Cedola annua %<input id="ivcoup" inputmode="decimal" value="${esc(F.coupon)}" autocomplete="off"></label></div>
   <div class="row"><button class="btn pri" data-act="invpossave">Salva posizione</button>
   ${p?`<button class="btn dng" data-act="invposdel">${S.confirm==='invposdel'?'Tocca ancora per eliminare':'Elimina'}</button>`:''}</div>
-  ${ops.length?`<div class="sec">Operazioni</div>${ops.map(o=>`<div class="nextrow"><span class="grow"><b>${INV_OP_LAB[o.kind]}</b><span>${dShort(o.d)}${o.shares?' · '+o.shares.toLocaleString('it-IT',{maximumFractionDigits:4})+' quote':''}${o.price?' · '+o.price.toLocaleString('it-IT',{maximumFractionDigits:4})+' €':''}${o.ac?' · '+esc(o.ac):''}</span></span><b class="num ${o.kind==='buy'?'neg':'pos'}">${o.kind==='buy'?'−':'+'}${fmtE(o.amount)}</b></div>`).join('')}`:''}`);
+  ${ops.length?`<div class="sec">Operazioni</div>${ops.map(o=>`<div class="nextrow"><span class="grow"><b>${INV_OP_LAB[o.kind]}</b><span>${dShort(o.d)}${o.shares?' · '+o.shares.toLocaleString('it-IT',{maximumFractionDigits:4})+' quote':''}${o.price?' · '+o.price.toLocaleString('it-IT',{maximumFractionDigits:4})+' €':''}</span></span><b class="num ${o.kind==='buy'?'neg':'pos'}">${o.kind==='buy'?'−':'+'}${fmtE(o.amount)}</b></div>`).join('')}`:''}`);
 }
 function sInvTrade(){
   const F=S.IV,pos=inv().pos;
@@ -3636,9 +3593,8 @@ function sInvTrade(){
   <label class="f">Prezzo (€)<input id="ivpr" inputmode="decimal" value="${esc(F.price)}" autocomplete="off"></label></div>
   <div class="grid2"><label class="f">Quote (vuoto=calcola)<input id="ivq" inputmode="decimal" value="${esc(F.shares)}" autocomplete="off" placeholder="${sh>0?sh.toFixed(4).replace('.',','):''}"></label>
   <label class="f">Commissioni (${esc(CUR.sym)})<input id="ivfee" inputmode="decimal" value="${esc(F.fees)}" autocomplete="off"></label></div>
-  <div class="grid2"><label class="f">Data<input id="ivd" type="date" value="${esc(F.d)}"></label>
-  <label class="f">${F.kind==='sell'?'Accredita sul conto':'Scala dal conto'}<select id="ivac">${opt('','Nessun conto',!F.ac)}${S.meta.accounts.map(a=>opt(a.name,a.name,a.name===F.ac)).join('')}</select></label></div>
-  <p class="small" style="margin:0 0 12px">${F.kind==='sell'?'La vendita riduce quote e investito in proporzione al PMC; il ricavato entra sul conto scelto senza contare come entrata nelle statistiche.':'L’acquisto scala l’importo dal conto scelto senza contare come spesa nelle statistiche: è un trasferimento verso l’investimento. Il prezzo è precompilato con l’ultimo noto: correggilo con quello vero di esecuzione.'}${inv().liqMode==='manuale'?' Liquidità manuale attiva: questo importo la aggiorna da solo ('+(F.kind==='sell'?'aumenta':'diminuisce')+'), i conti non vengono sommati al patrimonio.':''}</p>
+  <label class="f">Data<input id="ivd" type="date" value="${esc(F.d)}"></label>
+  <p class="small" style="margin:0 0 12px">${F.kind==='sell'?'La vendita riduce quote e investito in proporzione al PMC e aumenta la liquidità, senza contare come entrata nelle statistiche.':'L’acquisto diminuisce la liquidità senza contare come spesa nelle statistiche: è un trasferimento verso l’investimento. Il prezzo è precompilato con l’ultimo noto: correggilo con quello vero di esecuzione.'}</p>
   <div class="row"><button class="btn pri" data-act="invtradesave">Registra ${F.kind==='sell'?'vendita':'acquisto'}</button></div>`);
 }
 function sInvPac(){
@@ -3675,23 +3631,20 @@ function sInvInc(){
   <label class="f">Strumento<select id="ivipos">${opt('','Generico',!F.posId)}${I.pos.map(x=>opt(x.id,x.ticker||x.name,x.id===F.posId)).join('')}</select></label></div>
   <div class="grid2"><label class="f">Importo (${esc(CUR.sym)})<input id="iviam" inputmode="decimal" value="${esc(F.amount)}" autocomplete="off"></label>
   <label class="f">Data<input id="ivid" type="date" value="${esc(F.d)}"></label></div>
-  <label class="f">Accredita sul conto (vuoto = reinvestito / non tracciato)<select id="iviac">${opt('','Nessun conto',!F.ac)}${S.meta.accounts.map(a=>opt(a.name,a.name,a.name===F.ac)).join('')}</select></label>
   <div class="row"><button class="btn pri" data-act="invincsave">Registra incasso</button></div>
-  <p class="small" style="margin:8px 0 0">Se scegli un conto, l’incasso entra nel saldo senza gonfiare le entrate nelle statistiche (resta visibile nei Movimenti come Investimento).${inv().liqMode==='manuale'?' Liquidità manuale attiva: l’incasso la aumenta da solo, i conti non vengono sommati al patrimonio.':''}</p>
+  <p class="small" style="margin:8px 0 0">L’incasso aumenta la liquidità senza gonfiare le entrate nelle statistiche (resta visibile nei Movimenti come Investimento).</p>
   <div class="sec">Scadenze bond</div>
   ${mat.length?mat.map(m=>{const days=daysBetween(TODAY,m.d);
     return `<div class="nextrow"><span class="ico" style="--c:${days<=60?'#e53935':'#f5a623'}">${ic('calg',20)}</span><span class="grow"><b>${esc(m.ticker||m.name)}</b><span>${longDate(m.d)} · tra ${days} giorni${days<=60?' · in arrivo':''}</span></span><b class="num">${fmtE(m.amount)}</b></div>`}).join('')
     :'<p class="small">Nessuna scadenza futura. Imposta scadenza e nominale nella posizione bond.</p>'}
   ${ops.length?`<div class="sec">Ultimi incassi</div>${ops.map(o=>{const p=invPosById(o.posId);
-    return `<div class="nextrow"><span class="grow"><b>${INV_OP_LAB[o.kind]}${p?' '+(p.ticker||p.name):''}</b><span>${dShort(o.d)}${o.ac?' · '+esc(o.ac):' · reinvestito'}</span></span><b class="num pos">+${fmtE(o.amount)}</b></div>`}).join('')}`:''}`);
+    return `<div class="nextrow"><span class="grow"><b>${INV_OP_LAB[o.kind]}${p?' '+(p.ticker||p.name):''}</b><span>${dShort(o.d)}</span></span><b class="num pos">+${fmtE(o.amount)}</b></div>`}).join('')}`:''}`);
 }
 function sInvLiq(){
-  const I=inv(),F=S.IV,conti=liqTot();
+  const F=S.IV;
   return sheetShell('Liquidità del patrimonio',`
-  <div class="seg"><button data-act="invliqmode" data-v="manuale" aria-pressed="${F.mode==='manuale'}">Manuale</button><button data-act="invliqmode" data-v="conti" aria-pressed="${F.mode==='conti'}">Conti inclusi</button></div>
-  ${F.mode==='manuale'?`<label class="f">Liquidità manuale (${esc(CUR.sym)})<input id="ivliqam" inputmode="decimal" value="${esc(F.amount)}" autocomplete="off" placeholder="4260"></label>
-  <p class="small" style="margin:0 0 12px">Nel patrimonio entra solo questo importo come liquidità: i saldi dei conti <b>non</b> vengono sommati. È la scelta giusta se nei conti hai già dentro il valore degli investimenti: così conti e investimenti non si sommano due volte. Acquisti, vendite e cedole registrati aggiornano questo importo da soli.</p>`
-  :`<p class="small" style="margin:0 0 12px">Nel patrimonio entra la somma dei conti con interruttore acceso: ora <b class="num">${fmtE(conti)}</b>. Usala solo se quei saldi sono liquidità vera e non contengono già il valore degli investimenti, altrimenti il totale si gonfia.</p>`}
+  <label class="f">Liquidità (${esc(CUR.sym)})<input id="ivliqam" inputmode="decimal" value="${esc(F.amount)}" autocomplete="off" placeholder="4260"></label>
+  <p class="small" style="margin:0 0 12px">Nel patrimonio entra questo importo come liquidità. Aggiornalo quando cambia: acquisti, vendite e cedole registrati lo aggiornano da soli.</p>
   <div class="row"><button class="btn pri" data-act="invliqsave">Salva liquidità</button></div>`);
 }
 function sInvMan(){
@@ -3713,8 +3666,8 @@ function invPackSummaryHtml(sm,title){
   ${row('di cui Fondo lungo termine',fmtE(sm.lungo))}${row('di cui Fondo casa',fmtE(sm.casa))}
   ${row('Investito totale',fmtE(sm.invested))}${row('Guadagno',signE(sm.gain))}
   ${row('Fondi pensione',fmtE(sm.pens))}${row('Crediti',fmtE(sm.cred))}
-  ${row('Liquidità usata nel totale',sm.liqMode==='manuale'?fmtE(sm.liq)+' (manuale)':'conti inclusi')}
-  ${row('Patrimonio totale risultante',sm.total!=null?fmtE(sm.total):'dai conti inclusi')}
+  ${row('Liquidità usata nel totale',sm.liqMode==='manuale'?fmtE(sm.liq):'liquidità attuale')}
+  ${row('Patrimonio totale risultante',sm.total!=null?fmtE(sm.total):'con la liquidità attuale')}
   ${sm.debt?row('Debiti','−'+fmtE(sm.debt)):''}
   ${row('Obiettivi PAC',sm.targets?sm.targets+' gruppi':'—')}
   ${row('Obiettivo Fondo casa',sm.houseTarget?fmtE(sm.houseTarget):'—')}
@@ -3723,7 +3676,7 @@ function invPackSummaryHtml(sm,title){
 function sInvImp(){
   if(S.invPack)return sheetShell('Import / Export investimenti',`
   ${invPackSummaryHtml(S.invPack.summary,'Pacchetto pronto da importare')}
-  <p class="small" style="margin:12px 0">Sostituisce <b>solo</b> la sezione investimenti/patrimonio attuale (posizioni, voci manuali, obiettivi, prezzi, snapshot). Conti, movimenti e categorie restano intatti. Prima salvo una copia di sicurezza.</p>
+  <p class="small" style="margin:12px 0">Sostituisce <b>solo</b> la sezione investimenti/patrimonio attuale (posizioni, voci manuali, obiettivi, prezzi, snapshot). Movimenti e categorie restano intatti. Prima salvo una copia di sicurezza.</p>
   <div class="row"><button class="btn pri" data-act="invpkok">Sì, sostituisci e importa</button>
   <button class="btn" data-act="invpkcancel">Annulla</button></div>`);
   if(S.invPackDone)return sheetShell('Import / Export investimenti',`
@@ -3732,7 +3685,7 @@ function sInvImp(){
   <div class="row"><button class="btn pri" data-act="invpkdone">Vedi Patrimonio</button></div>`);
   return sheetShell('Import / Export investimenti',`
   <div class="sec" style="margin-top:0">Pacchetto patrimonio (JSON)</div>
-  <p class="small" style="margin:0 0 10px">Importa in un colpo solo posizioni, fondi pensione, crediti, obiettivi PAC, obiettivo Fondo casa, prezzi di riferimento e snapshot. Formato: <span style="font-family:ui-monospace,monospace;overflow-wrap:anywhere">{"kind":"registro-cassa-investimenti","version":1,"pos":[…],"manual":[…],"targets":{…},"houseTarget":…,"pacAmt":…,"liqMode":"manuale","liqManual":…,"prices":{…},"snaps":[…]}</span> — importi in centesimi, prezzi in euro. Con <b>liqMode manuale</b> la liquidità del pacchetto sostituisce la somma dei conti: niente doppio conteggio se nei conti c’è già il valore degli investimenti.</p>
+  <p class="small" style="margin:0 0 10px">Importa in un colpo solo posizioni, fondi pensione, crediti, obiettivi PAC, obiettivo Fondo casa, prezzi di riferimento e snapshot. Formato: <span style="font-family:ui-monospace,monospace;overflow-wrap:anywhere">{"kind":"registro-cassa-investimenti","version":1,"pos":[…],"manual":[…],"targets":{…},"houseTarget":…,"pacAmt":…,"liqMode":"manuale","liqManual":…,"prices":{…},"snaps":[…]}</span> — importi in centesimi, prezzi in euro. Con <b>liqMode manuale</b> la liquidità del pacchetto entra nel totale come importo separato.</p>
   <div class="row"><label class="btn pri" style="cursor:pointer">Importa pacchetto patrimonio (JSON)<input type="file" id="ivpkfi" accept=".json,application/json,*/*" hidden></label>
   <button class="btn" data-act="invpkexp">Scarica pacchetto patrimonio</button></div>
   <div class="sec">Import iniziale guidato</div>
@@ -3750,6 +3703,7 @@ function sInvImp(){
 async function applyInvPack(){
   const pk=S.invPack;if(!pk)return;
   makeSafety('Prima import pacchetto patrimonio');
+  if(pk.data.liqMode!=='manuale'){pk.data.liqManual=liqTot();pk.data.liqMode='manuale'}
   S.meta.inv=pk.data;S.invPack=null;S.invPackDone=pk.summary;S.tab='pat';
   /* snapshot del mese corrente importato = riferimento dal file: non
      sovrascriverlo subito; se assente, crealo dai dati importati */
@@ -3782,7 +3736,7 @@ async function invTradeSave(){
   const p=invPosById(read('#ivpos'));if(!p)return toast('Scegli lo strumento');
   const amount=parseNum(read('#ivam')),price=parseNum(read('#ivpr')),
         shares=parseNum(read('#ivq')),fees=Math.round((parseNum(read('#ivfee'))||0)*100);
-  const d=read('#ivd')||TODAY,ac=read('#ivac');
+  const d=read('#ivd')||TODAY,ac=F.ac||defaultAcc();
   if(amount==null||amount<=0)return toast('Importo non valido');
   if(price==null||price<=0)return toast('Prezzo non valido');
   const cents=Math.round(amount*100);
@@ -3802,7 +3756,7 @@ async function invTradeSave(){
 async function invIncSave(){
   const read=id=>{const el=$(id);return el?el.value:''};
   const amount=parseNum(read('#iviam'));if(amount==null||amount<=0)return toast('Importo non valido');
-  const cents=Math.round(amount*100),d=read('#ivid')||TODAY,ac=read('#iviac'),kind=read('#ivikind'),posId=read('#ivipos');
+  const cents=Math.round(amount*100),d=read('#ivid')||TODAY,ac=F.ac||defaultAcc(),kind=read('#ivikind'),posId=read('#ivipos');
   const p=posId?invPosById(posId):null;
   inv().ops.push({id:'o'+Date.now().toString(36),posId,kind,d,amount:cents,price:0,shares:0,fees:0,ac,note:''});
   if(ac)S.tx.push({_i:++S.uid,d,m:cents,t:'i',ac,c:p?(p.ticker||p.name):INV_OP_LAB[kind],s:kind,n:'',to:''});
@@ -3997,7 +3951,7 @@ function sPrivacy(){
   const row=(act,title,sub,on)=>`<button class="lrow" data-act="${act}"><span>${title}<span class="s">${sub}</span></span><span class="sw${on?' on':''}" role="switch" aria-checked="${!!on}"></span></button>`;
   return sheetShell('Privacy e blocco app',`${backBtn()}
   ${row('privhide','Nascondi gli importi','Sfoca saldi e importi in tutta l’app (anche con l’occhio in alto)',P.hide)}
-  ${row('privwidget','Nascondi gli importi nel widget','Il widget Home mostra ••• invece di saldo e spese',P.widgetHide)}
+  ${row('privwidget','Nascondi gli importi nel widget','Il widget Home mostra ••• invece di patrimonio e spese',P.widgetHide)}
   ${row('privsecure','Schermata oscurata nelle app recenti','Nasconde l’anteprima e blocca gli screenshot finché è attivo',P.secure)}
   <div class="sec">Blocco all’apertura</div>
   ${P.lock?`
@@ -4057,7 +4011,7 @@ async function doEncOpen(){
     S.encText='';S.sheet='imp';renderSheet();
   }catch(e){toast('Password sbagliata o file danneggiato')}
 }
-/* widget: spingi saldo e spese del mese */
+/* widget: patrimonio totale e spese del mese */
 function pushWidget(){
   const W=window.RCNative&&window.RCNative.widget;
   if(!W||!W.setData||!S.meta)return;
@@ -4066,17 +4020,15 @@ function pushWidget(){
     const hide=!!priv().widgetHide;
     let spark='';
     if(!hide){
-      const incA=S.meta.accounts.filter(a=>a.inc);
-      const open=incA.reduce((t,a)=>t+a.open,0);
-      const buckets=[];
-      for(let i=13;i>=0;i--){const d=addDays(TODAY,-i);buckets.push({k:d,end:d})}
-      const pts=balanceSeries(S.tx.filter(x=>x.d<=TODAY),open,incA.map(a=>a.name),buckets).map(p=>p.v);
-      const mn=Math.min(...pts),mx=Math.max(...pts),rg=(mx-mn)||1;
-      spark=pts.map(v=>Math.round((v-mn)/rg*100)).join(',');
+      const pts=inv().snaps.slice(-14).map(x=>x.total);
+      if(pts.length>1){
+        const mn=Math.min(...pts),mx=Math.max(...pts),rg=(mx-mn)||1;
+        spark=pts.map(v=>Math.round((v-mn)/rg*100)).join(',');
+      }
     }
-    const P=patNow(),vm=patVar(1),showPat=look().widgetPat&&(inv().pos.length||inv().manual.length);
-    W.setData({balance:fmtE(F.balance),monthSpend:fmtE(F.sm.u),
-      patrimonio:showPat?fmtE(P.total):'',patVar:showPat&&vm?signE(vm.d)+' mese':'',
+    const vm=patVar(1),showPat=look().widgetPat;
+    W.setData({balance:fmtE(F.P.total),monthSpend:fmtE(F.sm.u),
+      patrimonio:showPat&&vm?signE(vm.d)+' mese':'',patVar:'',
       monthLabel:MESI_L[F.cur.m-1],hide,spark,bg:look().widgetBg}).catch(()=>{});
   }catch(e){}
 }
@@ -4127,12 +4079,10 @@ document.addEventListener('click',async e=>{
       else inv().manual.push({id:'m'+Date.now().toString(36),...data});
       patSnapNow();S.sheet=null;render();toast('Voce salvata',true);await persistMeta();break}
     case 'invmandel':if(S.confirm!=='invmandel'){S.confirm='invmandel';renderSheet()}else{inv().manual=inv().manual.filter(x=>x.id!==S.IV.id);patSnapNow();S.sheet=null;S.confirm='';render();await persistMeta()}break;
-    case 'invliq':S.IV={mode:inv().liqMode,amount:eurIn(inv().liqManual)};S.sheet='invliq';renderSheet();break;
-    case 'invliqmode':{const el=$('#ivliqam');if(el)S.IV.amount=el.value;S.IV.mode=v;renderSheet();break}
-    case 'invliqsave':{if(S.IV.mode==='manuale'){const am=parseNum(($('#ivliqam')||{}).value);
-        if(am==null){toast('Importo liquidità non valido');break}
-        inv().liqMode='manuale';inv().liqManual=Math.round(am*100);}
-      else inv().liqMode='conti';
+    case 'invliq':S.IV={amount:eurIn(inv().liqManual)};S.sheet='invliq';renderSheet();break;
+    case 'invliqsave':{const am=parseNum(($('#ivliqam')||{}).value);
+      if(am==null){toast('Importo liquidità non valido');break}
+      inv().liqMode='manuale';inv().liqManual=Math.round(am*100);
       patSnapNow();S.sheet=null;render();toast('Liquidità patrimonio aggiornata',true);await persistMeta();break}
     case 'invimp':S.invPack=null;S.invPackDone=null;S.sheet='invimp';renderSheet();break;
     case 'invpkok':await applyInvPack();break;
@@ -4141,7 +4091,7 @@ document.addEventListener('click',async e=>{
     case 'invexp':case 'invpatexp':case 'invpkexp':{const I=inv();let data,name;
       if(a==='invpkexp'){data=JSON.stringify(invPackExport(I,new Date().toISOString()),null,2);name='pacchetto-patrimonio-'+TODAY+'.json'}
       else if(a==='invexp'){data=invCsvExport(I.pos,I.prices);name='posizioni-'+TODAY+'.csv'}
-      else{const P=patNow();data='\ufeffvoce;importo\r\n'+[['Liquidita '+(P.liqMode==='manuale'?'(manuale)':'(conti inclusi)'),P.liq],['Investimenti',P.inv],['di cui Fondo lungo termine',P.lungo],['di cui Fondo casa',P.casa],['Fondi pensione',P.pens],['Crediti',P.cred],['Altro',P.altro],['Debiti',-P.debt],['PATRIMONIO TOTALE',P.total]].map(r=>'"'+r[0]+'";"'+eurIn(r[1])+'"').join('\r\n')+'\r\n';name='patrimonio-'+TODAY+'.csv'}
+      else{const P=patNow();data='\ufeffvoce;importo\r\n'+[['Liquidita',P.liq],['Investimenti',P.inv],['di cui Fondo lungo termine',P.lungo],['di cui Fondo casa',P.casa],['Fondi pensione',P.pens],['Crediti',P.cred],['Altro',P.altro],['Debiti',-P.debt],['PATRIMONIO TOTALE',P.total]].map(r=>'"'+r[0]+'";"'+eurIn(r[1])+'"').join('\r\n')+'\r\n';name='patrimonio-'+TODAY+'.csv'}
       if(DL){try{await DL.save({filename:name,data});toast('File salvato');break}catch(e){if(e&&e.code==='declined')break}}
       S.exportText=data;renderSheet();break}
     case 'tab':S.sheet=null;S.tab=v;S.confirm='';render();window.scrollTo(0,0);break;
@@ -4177,7 +4127,6 @@ document.addEventListener('click',async e=>{
     case 'ctype':S.ctype=S.ctype==='u'?'e':'u';render();break;
     case 'rtype':S.rtype=v;render();break;
     case 'more':moreTx();break;
-    case 'clearfa':S.fa='';render();break;
     case 'undo':await doUndo();break;
     case 'gq':S.gq=!S.gq;S.shown=150;render();break;
     case 'sort':S.sheet='sort';renderSheet();break;
@@ -4242,14 +4191,10 @@ document.addEventListener('click',async e=>{
     case 'fcat':S.fc=S.fc===v?'':v;S.shown=150;render();if(S.sheet==='flt')renderSheet();break;
     case 'ftag':S.ft=S.ft===v?'':v;S.shown=150;if(b.dataset.go){S.ft=v;S.tab='tx';S.sheet=null;render();window.scrollTo(0,0)}else{render();if(S.sheet==='flt')renderSheet()}break;
     case 'ftype':S.ftp=S.ftp===v?'':v;S.shown=150;render();if(S.sheet==='flt')renderSheet();break;
-    case 'facc':S.fa=S.fa===v?'':v;S.shown=150;render();if(S.sheet==='flt')renderSheet();break;
     case 'fampt':S.fmin='';S.fmax='';S.shown=150;render();break;
     case 'fclear':S.fc='';S.ft='';S.fa='';S.ftp='';S.fmin='';S.fmax='';S.shown=150;render();renderSheet();break;
     case 'newtx':openAdd({t:S.ctype,c:b.dataset.c});break;
-    case 'newtransfer':openAdd({t:'t'});break;
     case 'edittx':{const _x=S.tx.find(k=>k._i===+b.dataset.id);if(_x&&_x.t==='i'){S.tab='pat';render();window.scrollTo(0,0)}else openAdd({id:+b.dataset.id});break}
-    case 'pickacc':openPick('Conto',S.meta.accounts.map(x=>({label:x.name,icon:'bank',color:'#12b259'})),i=>{S.A.ac=S.meta.accounts[i].name;if(S.A.t==='t'&&S.A.to===S.A.ac){const o=S.meta.accounts.find(k=>k.name!==S.A.ac);S.A.to=o?o.name:''}});break;
-    case 'pickto':openPick('Al conto',S.meta.accounts.filter(x=>x.name!==S.A.ac).map(x=>({label:x.name,icon:'bank',color:'#3f51b5'})),i=>{S.A.to=S.meta.accounts.filter(x=>x.name!==S.A.ac)[i].name});break;
     case 'pickcat':{const t=S.A.t;openPick('Categoria',S.meta.cats[t].map(c=>({label:c.name,icon:c.icon,color:c.color})),i=>{S.A.c=S.meta.cats[t][i].name;S.A.s=''});break}
     case 'pickit':{const P=S.pickd;S.pickd=null;renderPick();P.cb(+b.dataset.i);S.A?renderSheet():0;break}
     case 'pickclose':S.pickd=null;renderPick();break;
@@ -4282,25 +4227,13 @@ document.addEventListener('click',async e=>{
       const l=S.meta.cats[E.type];l.splice(l.findIndex(c=>c.name===E.orig),1);
       S.E={listType:E.type};S.sheet='cats';S.confirm='';render();persistMeta();break;
     }
-    case 'editacc':{const ac=S.meta.accounts[+b.dataset.i],bl=fmt(balances()[ac.name]||0).replace('−','-').replace(/\./g,'');S.EA={orig:ac.name,name:ac.name,bal:bl,bal0:bl,inc:ac.inc};S.sheet='acc';S.confirm='';renderSheet();break}
-    case 'newacc':S.EA={orig:null,name:'',bal:'0',bal0:'0',inc:true};S.sheet='acc';S.confirm='';renderSheet();break;
-    case 'einc':S.EA.inc=!S.EA.inc;renderSheet();break;
-    case 'saveacc':saveAcc();break;
-    case 'accmov':S.fa=S.EA.orig;S.per={k:'a',y:S.per.y,m:S.per.m};S.tab='tx';closeSheet();render();window.scrollTo(0,0);break;
-    case 'delacc':{
-      const E=S.EA;
-      if(S.confirm!=='delacc'){S.confirm='delacc';renderSheet();break}
-      const n=S.tx.filter(x=>x.ac===E.orig||x.to===E.orig).length;
-      if(n){S.confirm='';renderSheet();toast('Ha '+n+' movimenti: non si può eliminare');break}
-      S.meta.accounts=S.meta.accounts.filter(x=>x.name!==E.orig);closeSheet();render();persistMeta();break;
-    }
     case 'exp':doExport(v);break;
     case 'copyexp':{const ta=$('#exptext');try{await navigator.clipboard.writeText(S.exportText)}catch(err){ta.select()}await markBackup();toast('Testo copiato');break}
     case 'closeexp':S.exportText='';renderSheet();break;
     case 'wipe':S.confirm='wipe';renderSheet();break;
     case 'wipecancel':S.confirm='';renderSheet();break;
     case 'wipeok':{
-      const months=allMonths();makeSafety('Prima della cancellazione totale');S.tx=[];S.meta=freshMeta();S.confirm='';S.sheet=null;
+      const months=allMonths();makeSafety('Prima della cancellazione totale');S.tx=[];S.meta=freshMeta();normalizeNoConti();S.confirm='';S.sheet=null;
       render();
       await persist(months);await persistMeta();
       toast('Archivio svuotato');break;
@@ -4383,15 +4316,12 @@ document.addEventListener('change',e=>{
     if(t.id==='fmst'){S.meta.mstart=+t.value;if(S.per.k==='m'){const q=perOf(TODAY);S.per.y=q.y;S.per.m=q.m}render();renderSheet();persistMeta();return}
   }
   if(S.G&&S.sheet==='goaledit'){
-    if(t.id==='gac'){S.G.ac=t.value;renderSheet();return}
     if(t.id==='gby'){S.G.by=t.value;return}
   }
   if(S.R&&S.sheet==='recedit'){
     if(t.id==='rt'){S.R.t=t.value;if(t.value!=='t'){const cs=S.meta.cats[t.value];S.R.c=cs[0]?cs[0].name:'';S.R.s=''}renderSheet();return}
     if(t.id==='rc'){S.R.c=t.value;S.R.s='';renderSheet();return}
     if(t.id==='rs'){S.R.s=t.value;return}
-    if(t.id==='rac'){S.R.ac=t.value;return}
-    if(t.id==='rto'){S.R.to=t.value;return}
     if(t.id==='rv'){S.R.v=t.checked;return}
     if(t.id==='rf'){S.R.f=t.value;renderSheet();return}
     if(t.id==='rst'){S.R.start=t.value;renderSheet();return}
@@ -4399,7 +4329,6 @@ document.addEventListener('change',e=>{
   }
   if(S.T&&S.sheet==='tpledit'){
     if(t.id==='tpt'){S.T.t=t.value;const cs=S.meta.cats[t.value];S.T.c=cs[0]?cs[0].name:'';S.T.s='';renderSheet();return}
-    if(t.id==='tpac'){S.T.ac=t.value;return}
     if(t.id==='tpc'){S.T.c=t.value;S.T.s='';renderSheet();return}
     if(t.id==='tps'){S.T.s=t.value;return}
   }
@@ -4583,6 +4512,7 @@ S.meta=freshMeta();render();
     try{if(navigator.storage&&navigator.storage.persist) navigator.storage.persist()}catch(e){}
   }
   await load();
+  if(normalizeNoConti())await persistMeta();
   if(S.per.k==='m'){const q=perOf(TODAY);S.per.y=q.y;S.per.m=q.m}
   applyPrivacy();
   render();

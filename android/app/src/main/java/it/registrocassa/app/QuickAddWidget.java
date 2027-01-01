@@ -15,7 +15,7 @@ import android.graphics.Path;
 import android.net.Uri;
 import android.widget.RemoteViews;
 
-/** Widget Home: saldo totale, spese del mese e tre pulsanti
+/** Widget Home: patrimonio totale, spese del mese e tre pulsanti
     (nuova entrata, apri l'app, nuova spesa). Gli importi li scrive
     l'app a ogni salvataggio; se nascosti, qui ci sono solo puntini. */
 public class QuickAddWidget extends AppWidgetProvider {
@@ -60,7 +60,7 @@ public class QuickAddWidget extends AppWidgetProvider {
                             + "  ·  " + monthSpend);
             if (patrimonio != null && !patrimonio.isEmpty()) {
                 views.setTextViewText(R.id.widget_patrimonio,
-                        "Patrimonio  " + patrimonio
+                        patrimonio
                                 + (patVar == null || patVar.isEmpty() ? "" : "  ·  " + patVar));
                 views.setViewVisibility(R.id.widget_patrimonio, android.view.View.VISIBLE);
             } else {
@@ -74,7 +74,7 @@ public class QuickAddWidget extends AppWidgetProvider {
         }
     }
 
-    /* Mini-grafico saldo (14 giorni, valori normalizzati 0-100 dall'app).
+    /* Mini-grafico patrimonio (snapshot mensili, valori normalizzati 0-100 dall'app).
        Bitmap disegnata qui: RemoteViews non ha grafici nativi affidabili,
        ma un'immagine statica e' robusta su ogni launcher. */
     private static Bitmap sparkBitmap(String spark) {

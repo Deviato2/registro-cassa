@@ -18,7 +18,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Saldo totale"
+            android:text="Patrimonio totale"
             android:textColor="#A7A5B3"
             android:textSize="11sp" />
 
@@ -54,7 +54,7 @@
         android:layout_width="match_parent"
         android:layout_height="34dp"
         android:layout_marginTop="4dp"
-        android:contentDescription="Andamento del saldo, ultimi 14 giorni"
+        android:contentDescription="Andamento del patrimonio"
         android:scaleType="fitXY" />
 
     <LinearLayout

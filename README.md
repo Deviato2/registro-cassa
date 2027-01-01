@@ -1,6 +1,6 @@
 # Registro Cassa – app Android
 
-Registro di cassa personale per telefono: conti, categorie, movimenti,
+Registro di cassa personale per telefono: patrimonio, categorie, movimenti,
 ricorrenti, obiettivi, analisi e backup. Funziona senza internet e i dati
 restano sul telefono, dentro l'app. **In questo repository non c'è nessun
 dato personale**: solo il codice.
@@ -21,11 +21,12 @@ dato personale**: solo il codice.
 
 ## Cosa fa
 
-- **Home**: saldo totale, entrate/spese/risparmio del mese, confronto col
-  mese scorso, previsione di fine mese (con spiegazione del calcolo),
+- **Home**: patrimonio totale, entrate/spese/risparmio del mese, confronto col
+  mese scorso, patrimonio previsto a fine mese (mediana del risparmio
+  netto degli ultimi 6 mesi completi, con spiegazione del calcolo),
   modelli rapidi da un tocco, prossime scadenze, ultimi movimenti.
-- **Conti, Categorie, Movimenti, Analisi**: saldi, donut per categoria,
-  ricerca e filtri, andamento del saldo, calendario-heatmap delle spese,
+- **Categorie, Movimenti, Patrimonio, Analisi**: donut per categoria,
+  ricerca e filtri, andamento del patrimonio, calendario-heatmap delle spese,
   giorni della settimana, categorie in crescita/calo, anno su anno,
   confronto tra periodi, andamento del patrimonio, riepilogo per la
   dichiarazione.
@@ -37,7 +38,7 @@ dato personale**: solo il codice.
   nelle app recenti (opzione separata: blocca anche gli screenshot),
   importi nascosti nel widget.
 - **Patrimonio e investimenti**: posizioni ETF/bond con quote, PMC,
-  guadagno e allocazione; acquisti/vendite che muovono il conto senza
+  guadagno e allocazione; acquisti/vendite che aggiornano la liquidità senza
   contare come spesa/entrata; prezzi giornalieri automatici da
   `prices.json`: ETF da Yahoo Finance (chiusure Milano/Xetra) e bond
   (BTP28, BUND29, FRA29, ROM27) dalle pagine pubbliche Teleborsa,
@@ -50,11 +51,11 @@ dato personale**: solo il codice.
   gruppo e suggerimento di
   divisione senza vendere; cedole/dividendi e scadenze bond; fondi
   pensione, crediti e debiti manuali; patrimonio totale con snapshot
-  mensili e card in Home. Import posizioni da CSV e export CSV.
+  mensili e composizione in Home. Import posizioni da CSV e export CSV.
   Le quantità restano solo sul telefono e nei backup: nel repository
   ci sono solo ticker e prezzi pubblici.
-- **Widget Home**: saldo totale, spese del mese, patrimonio totale con
-  variazione del mese (opzionale) e pulsanti per nuova entrata / apri
+- **Widget Home**: patrimonio totale, spese del mese, variazione del
+  mese (opzionale) e pulsanti per nuova entrata / apri
   app / nuova spesa. Si aggiorna a ogni salvataggio.
 - **Backup**: automatici nella memoria dell'app, copia in
   `Documenti/RegistroCassa`, export CSV (formato 1Money) e JSON completo,

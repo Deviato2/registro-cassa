@@ -11,7 +11,7 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
-/* Ponte widget: l'app scrive saldo e spese del mese (gia' formattati)
+/* Ponte widget: l'app scrive patrimonio e spese del mese (gia' formattati)
    nelle SharedPreferences; il widget li legge e si ridisegna subito.
    Se l'utente ha nascosto gli importi nel widget, qui arrivano solo
    i puntini: i valori veri non vengono nemmeno salvati. */
