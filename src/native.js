@@ -36,24 +36,17 @@ if (Capacitor.isNativePlatform()) {
     },
   };
 
-  // Scrive un file in Documenti (visibile dall'app File). Può non essere permesso
-  // su alcuni Android: in quel caso lancia un errore e l'app lo mostra.
-  N.writeDocs = async (path, data) => {
-    const opts = { path, data: String(data), directory: Directory.Documents, encoding: Encoding.UTF8, recursive: true };
-    try {
-      const r = await Filesystem.writeFile(opts);
-      return r.uri;
-    } catch (e) {
-      try {
-        const p = await Filesystem.requestPermissions();
-        if (p && p.publicStorage === 'granted') {
-          const r = await Filesystem.writeFile(opts);
-          return r.uri;
-        }
-      } catch (_) { /* il permesso non è disponibile */ }
-      throw e;
-    }
-  };
+  // Copia automatica: cartella scelta dall'utente col selettore di sistema
+  // (Storage Access Framework, plugin nativo BackupFolder). La scrittura
+  // diretta in Documenti pubblici non è più permessa da Android.
+  try {
+    const BackupFolder = registerPlugin('BackupFolder');
+    N.backupFolder = {
+      status: () => BackupFolder.status(),
+      pick: () => BackupFolder.pickFolder(),
+      write: (name, data, mime) => BackupFolder.writeFile({ name, data: String(data), mime: mime || 'application/json' }),
+    };
+  } catch (e) { /* copia automatica non disponibile */ }
 
   // Backup nella memoria interna dell'app (cartella privata, visibile solo all'app).
   const BK = 'backups';

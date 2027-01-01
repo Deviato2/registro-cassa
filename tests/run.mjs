@@ -539,4 +539,19 @@ const packSort=invPackParse(JSON.stringify({...packFixture,posSort:'tipo'}));
 eq(packSort.data.posSort,'tipo');
 eq(invPackParse(JSON.stringify(invPackExport(packSort.data,''))).data.posSort,'tipo');
 eq(html.includes('data-act="invsort"')&&html.includes('Ordina posizioni'),true);
+
+// --- copia automatica SAF + nav 5 tab (bug build 119) ---
+eq(html.includes('writeDocs'),false); // niente scrittura diretta in Documenti (EACCES)
+eq(html.includes('backupFolder')&&html.includes('Scegli cartella')&&html.includes('Cambia cartella'),true);
+eq(html.includes('EACCES')||html.includes('/storage/emulated'),false); // mai errori tecnici a schermo
+eq(html.includes("m.state==='fail'?'Ultimo salvataggio non riuscito"),true);
+eq(html.includes('grid-template-columns:repeat(5,1fr)'),true); // 5 tab equidistanti
+eq(html.includes('repeat(6,1fr)'),false); // niente buco della sesta colonna
+const nativeJs=fs.readFileSync(new URL('../src/native.js',import.meta.url),'utf8');
+eq(nativeJs.includes("registerPlugin('BackupFolder')")&&nativeJs.includes('Directory.Documents'),false);
+const safJava=fs.readFileSync(new URL('../android/app/src/main/java/it/registrocassa/app/BackupFolderPlugin.java',import.meta.url),'utf8');
+eq(safJava.includes('ACTION_OPEN_DOCUMENT_TREE')&&safJava.includes('takePersistableUriPermission')&&safJava.includes('DocumentsContract.createDocument'),true);
+const mainJava=fs.readFileSync(new URL('../android/app/src/main/java/it/registrocassa/app/MainActivity.java',import.meta.url),'utf8');
+eq(mainJava.includes('registerPlugin(BackupFolderPlugin.class)'),true);
+
 console.log(`OK: ${n} test passati`);

@@ -162,7 +162,8 @@ svg .hit{fill:transparent}svg .hit:hover{fill:var(--hover)}
 .shead.add{padding:12px 16px 0;justify-content:flex-end}
 .sec{font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:var(--ink2);margin:18px 0 8px}
 .lrow{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left;padding:14px;background:var(--surface);border-radius:14px;margin-bottom:8px}
-.lrow .s{font-size:13px;color:var(--ink2);display:block}
+.lrow>span{min-width:0;overflow-wrap:anywhere}
+.lrow .s{font-size:13px;color:var(--ink2);display:block;overflow-wrap:anywhere}
 .lrow svg{color:var(--ink2)}
 .f{display:flex;flex-direction:column;gap:6px;margin-bottom:12px;font-size:13px;color:var(--ink2)}
 .swatches{display:flex;flex-wrap:wrap;gap:10px}
@@ -306,7 +307,7 @@ main{padding-top:16px;padding-bottom:calc(118px + env(safe-area-inset-bottom,0px
 nav#nav{left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom,0px));border-radius:24px;
   border:1px solid var(--line);box-shadow:var(--shadow);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
   padding:6px}
-nav#nav .in{grid-template-columns:repeat(6,1fr);max-width:560px}
+nav#nav .in{grid-template-columns:repeat(5,1fr);max-width:none;width:100%}
 .nb{font-size:10.5px;letter-spacing:-.01em}
 .nb{font-size:11.5px;padding:7px 0 5px;border-radius:18px;transition:background .18s,color .18s,transform .12s}
 .nb:active{transform:scale(.94)}
@@ -782,13 +783,13 @@ html.hide-amt .num,html.hide-amt .hv,html.hide-amt .hv2{filter:blur(9px)}
 .hlrow{display:flex;align-items:center;gap:10px}
 .hlrow .grow{flex:1;min-width:0}
 .hlrow .ib{flex:none}
-/* nav a 6 tab: etichette intere a 390px, anche con testo grande */
+/* nav a 5 tab equidistanti a tutta larghezza: etichette intere a 390px */
 nav#nav{left:8px;right:8px;padding:5px 4px}
-nav#nav .in{gap:2px}
-.nb{font-size:10px;letter-spacing:-.02em;padding:6px 0 5px;min-width:0}
+nav#nav .in{gap:2px;width:100%}
+.nb{font-size:11px;letter-spacing:-.02em;padding:6px 0 5px;min-width:0;width:100%}
 .nb span{white-space:nowrap}
 .nb svg{width:22px;height:22px}
-html[data-text="l"] .nb{font-size:10px}
+html[data-text="l"] .nb{font-size:11px}
 @media (min-width:700px){nav#nav{left:50%;right:auto;transform:translateX(-50%);width:min(640px,calc(100% - 24px))}.nb{font-size:11px}.nb svg{width:24px;height:24px}}
 /* azioni Patrimonio su una riga sola */
 .patact{display:flex;flex-wrap:nowrap;gap:8px;margin:12px 0}
@@ -2429,9 +2430,9 @@ function makeSafety(label){
     const snap={at,label,tx:rowsOf(),meta:S.meta};SAFETY_CACHE=snap;
     idbPut('rc_safety',snap).catch(()=>{});
     try{localStorage.setItem('rc_safety',JSON.stringify(snap))}catch(e){}
-    if(window.RCNative&&window.RCNative.writeDocs){
+    if(window.RCNative&&window.RCNative.backupFolder&&S.bkFolder&&S.bkFolder.chosen){
       const st=at.slice(0,16).replace(/[-:T]/g,'');
-      try{Promise.resolve(window.RCNative.writeDocs('RegistroCassa/copia-sicurezza-'+st+'.json',toJSONb())).catch(()=>{})}catch(e){}
+      try{Promise.resolve(window.RCNative.backupFolder.write('copia-sicurezza-'+st+'.json',toJSONb())).catch(()=>{})}catch(e){}
     }
     return true;
   }catch(e){return false}
@@ -4116,12 +4117,13 @@ document.addEventListener('click',async e=>{
     case 'yylimit':S.yy.ytd=!S.yy.ytd;render();break;
     case 'dupopen':{const x=S.tx.find(k=>k._i===S.A.id);if(!x)break;S.dup={src:x,freq:'m',n:6};S.A=null;S.sheet='dup';renderSheet();break}
     case 'dupdo':doDup();break;
-    case 'autotoggle':S.meta.auto=S.meta.auto===false;await persistMeta();if(S.meta.auto!==false)doMirror();renderSheet();break;
+    case 'autotoggle':S.meta.auto=S.meta.auto===false;await persistMeta();renderSheet();if(S.meta.auto!==false){await refreshBkFolder();if(S.bkFolder.chosen)doMirror();else await pickBkFolder();renderSheet()}break;
+    case 'autopick':await pickBkFolder();renderSheet();break;
     case 'remtoggle':S.meta.remind=S.meta.remind===false;await persistMeta();renderSheet();break;
     case 'autonow':await autoSnapshot(true);doMirror();break;
     case 'setall':S.per={k:'a',y:S.per.y,m:S.per.m};closeSheet();render();break;
     case 'close':closeSheet();break;
-    case 'settings':S.sheet='settings';S.confirm='';renderSheet();break;
+    case 'settings':S.sheet='settings';S.confirm='';renderSheet();refreshBkFolder().then(()=>{if(S.sheet==='settings')renderSheet()});break;
     case 'search':S.sq=!S.sq;if(!S.sq){S.q='';S.gq=false}S._fq=true;render();{const q=$('#q');if(q)q.focus()}break;
     case 'editcats':S.E={listType:S.ctype};S.sheet='cats';renderSheet();break;
     case 'ctype':S.ctype=S.ctype==='u'?'e':'u';render();break;
@@ -4417,40 +4419,78 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)S._hiddenAt
 let rz=0;window.addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(S.tab==='sum'&&!S.sheet)render()},200)});
 
 /* ---------- salvataggio su telefono (solo app Android) ---------- */
-S.mirror={state:'idle',at:null,msg:''};
+/* Copia automatica nella cartella scelta dall'utente col selettore di
+   sistema (SAF): Android non permette la scrittura diretta in Documenti. */
+S.mirror={state:'idle',at:null};
+S.bkFolder={chosen:null,name:''};
+const BKF=()=>window.RCNative&&window.RCNative.backupFolder;
+async function refreshBkFolder(){
+  if(!BKF()){S.bkFolder={chosen:false,name:''};return S.bkFolder}
+  try{const r=await BKF().status();S.bkFolder={chosen:!!(r&&r.chosen),name:(r&&r.name)||''}}
+  catch(e){S.bkFolder={chosen:false,name:''}}
+  return S.bkFolder;
+}
+async function pickBkFolder(){
+  if(!BKF())return false;
+  try{
+    const r=await BKF().pick();
+    S.bkFolder={chosen:!!(r&&r.chosen),name:(r&&r.name)||''};
+    if(r&&r.cancelled)return false;
+    if(S.bkFolder.chosen){toast('Cartella di backup scelta: '+(S.bkFolder.name||'ok'));doMirror()}
+    return S.bkFolder.chosen;
+  }catch(e){toast('Scelta della cartella non riuscita. Riprova.');return false}
+}
 let mirrorT=0;
 function scheduleMirror(){
-  if(!window.RCNative||S.meta.auto===false||!S.tx.length) return;
+  if(!BKF()||S.meta.auto===false||!S.tx.length) return;
   clearTimeout(mirrorT);mirrorT=setTimeout(doMirror,4000);
 }
 async function doMirror(){
+  if(!BKF()||S.meta.auto===false||!S.tx.length) return;
+  if(S.bkFolder.chosen==null)await refreshBkFolder();
+  if(!S.bkFolder.chosen){S.mirror={state:'nofolder',at:null};if(S.sheet==='settings')renderSheet();return}
   try{
-    await window.RCNative.writeDocs('RegistroCassa/registro-cassa-auto.json',toJSONb());
-    S.mirror={state:'ok',at:new Date().toISOString(),msg:''};
-  }catch(e){S.mirror={state:'fail',at:null,msg:String((e&&e.message)||e).slice(0,140)}}
+    await BKF().write('registro-cassa-auto.json',toJSONb());
+    S.mirror={state:'ok',at:new Date().toISOString()};
+  }catch(e){
+    S.mirror={state:'fail',at:null};
+    if(e&&(e.code==='NO_FOLDER'||e.code==='NO_PERMISSION'))S.bkFolder={chosen:false,name:''};
+  }
   if(S.sheet==='settings') renderSheet();
 }
 async function autoSnapshot(force){
-  if(!window.RCNative||!S.tx.length) return;
+  if(!BKF()||!S.tx.length) return;
   const last=S.meta.lastAuto?new Date(S.meta.lastAuto).getTime():0;
   if(!force&&(S.meta.auto===false||Date.now()-last<30*864e5)) return;
+  if(S.bkFolder.chosen==null)await refreshBkFolder();
+  if(!S.bkFolder.chosen){
+    if(force&&await pickBkFolder())return autoSnapshot(true);
+    return;
+  }
   try{
-    await window.RCNative.writeDocs('RegistroCassa/registro-cassa-'+TODAY+'.json',toJSONb());
-    await window.RCNative.writeDocs('RegistroCassa/registro-cassa-'+TODAY+'.csv',toCSV());
+    await BKF().write('registro-cassa-'+TODAY+'.json',toJSONb());
+    await BKF().write('registro-cassa-'+TODAY+'.csv',toCSV(),'text/csv');
     S.meta.lastAuto=new Date().toISOString();S.meta.lastBackup=S.meta.lastAuto;
-    await persistMeta();render();toast('Backup salvato in Documenti/RegistroCassa');
+    await persistMeta();render();toast('Backup salvato nella cartella scelta');
   }catch(e){
-    if(force) toast('Non riesco a scrivere in Documenti. Usa “Scarica CSV” per condividere il file.');
+    if(e&&(e.code==='NO_FOLDER'||e.code==='NO_PERMISSION'))S.bkFolder={chosen:false,name:''};
+    if(force) toast('Salvataggio nella cartella non riuscito. Scegli di nuovo la cartella o usa “Scarica CSV”.');
+    if(S.sheet==='settings')renderSheet();
   }
 }
 function autoBlock(){
-  const on=S.meta.auto!==false,m=S.mirror;
-  const st=m.state==='ok'?'Ultimo salvataggio alle '+new Date(m.at).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})+'.'
-    :m.state==='fail'?'Non riesco a scrivere in Documenti ('+esc(m.msg)+'). Usa “Scarica CSV” per condividere il file.'
-    :'Si aggiorna dopo ogni modifica.';
+  const on=S.meta.auto!==false,m=S.mirror,f=S.bkFolder;
+  const st=!on?'Copia automatica spenta.'
+    :f.chosen===false?'Scegli una cartella (per esempio Documenti) e l’app ci salverà le copie da sola. Va fatto una volta sola.'
+    :m.state==='ok'?'Cartella scelta: '+esc(f.name||'backup')+'. Ultimo salvataggio alle '+new Date(m.at).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})+'.'
+    :m.state==='fail'?'Ultimo salvataggio non riuscito. Controlla la cartella scelta o sceglila di nuovo.'
+    :'Cartella scelta: '+esc(f.name||'backup')+'. Si aggiorna dopo ogni modifica.';
   return `<div class="sec">Copia automatica</div>
-  <button class="lrow" data-act="autotoggle"><span>Salva una copia in Documenti/RegistroCassa<span class="s">Un file sempre aggiornato e una copia datata ogni 30 giorni. ${st}</span></span><span class="sw${on?' on':''}" role="switch" aria-checked="${on}"></span></button>
-  <button class="btn" data-act="autonow" ${S.tx.length?'':'disabled'}>Salva ora una copia</button>
+  <button class="lrow" data-act="autotoggle"><span>Copia automatica di backup<span class="s">Un file sempre aggiornato e una copia datata ogni 30 giorni, nella cartella che scegli tu. ${st}</span></span><span class="sw${on?' on':''}" role="switch" aria-checked="${on}"></span></button>
+  <div class="row" style="display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn" data-act="autopick">${f.chosen?'Cambia cartella':'Scegli cartella'}</button>
+    <button class="btn" data-act="autonow" ${S.tx.length?'':'disabled'}>Salva ora una copia</button>
+  </div>
   <div class="sec">Promemoria</div>
   <button class="lrow" data-act="remtoggle"><span>Promemoria backup<span class="s">Una notifica sul telefono un mese dopo l’ultimo backup, poi ogni settimana finché non ne fai uno. ${S.meta.remind!==false&&S.remState==='denied'?'Le notifiche sono bloccate: abilitale dalle impostazioni di Android.':''}</span></span><span class="sw${S.meta.remind!==false?' on':''}" role="switch" aria-checked="${S.meta.remind!==false}"></span></button>`;
 }
@@ -4502,7 +4542,7 @@ S.meta=freshMeta();render();
     DL=window.RCNative.downloads;
     window.RCNative.onBack=handleBack;
     window.RCNative.onResume=()=>{
-      autoSnapshot(false);runRecurring().then(()=>bkAuto());
+      refreshBkFolder().then(()=>autoSnapshot(false));runRecurring().then(()=>bkAuto());
       if(priv().lock&&S._hiddenAt&&Date.now()-S._hiddenAt>120000)showLock();
       if(!updState.latest||Date.now()-(S._updAt||0)>6*3600e3){S._updAt=Date.now();checkForUpdate(false)}
     };
@@ -4525,7 +4565,7 @@ S.meta=freshMeta();render();
   await runRecurring();
   if(S.qa){const qt=S.qa;S.qa=false;quickAdd(qt)}
   bkAuto();
-  if(window.RCNative){autoSnapshot(false);scheduleRemind()}
+  if(window.RCNative){refreshBkFolder().then(()=>autoSnapshot(false));scheduleRemind()}
 })();
 })();
 </script>

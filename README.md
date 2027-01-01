@@ -57,8 +57,10 @@ dato personale**: solo il codice.
 - **Widget Home**: patrimonio totale, spese del mese, variazione del
   mese (opzionale) e pulsanti per nuova entrata / apri
   app / nuova spesa. Si aggiorna a ogni salvataggio.
-- **Backup**: automatici nella memoria dell'app, copia in
-  `Documenti/RegistroCassa`, export CSV (formato 1Money) e JSON completo,
+- **Backup**: automatici nella memoria dell'app e, se l'utente sceglie
+  una cartella col selettore di sistema Android (una volta sola, permesso
+  persistente), copia automatica aggiornata + copia datata ogni 30 giorni
+  in quella cartella; export CSV (formato 1Money) e JSON completo,
   **backup cifrato con password** (AES-GCM, chiave derivata con PBKDF2).
   Import da CSV 1Money, JSON e backup cifrato, con copia di sicurezza
   automatica prima di ogni operazione distruttiva.
