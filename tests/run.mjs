@@ -136,11 +136,16 @@ eq(patForecastCalc({patrimonio:5000000,history:[100000,120000],currentNet:300000
 eq(patForecastCalc({patrimonio:100000,history:[],currentNet:0,daysElapsed:1,daysTotal:30}).sufficient,false);
 eq(patForecastCalc({patrimonio:100000,history:[],currentNet:0,daysElapsed:1,daysTotal:30}).proj,100000);
 eq(patForecastCalc({patrimonio:100000,history:[-20000],currentNet:0,daysElapsed:1,daysTotal:30}).proj,80000);
-// UI: niente tab Conti, header patrimonio, 5 tab
+// UI: niente tab Conti, header pulito col nome app (patrimonio solo in dashboard/tab), 5 tab
 eq(html.includes("['acc','Conti'"),false);
-eq(html.includes('Patrimonio totale</span>'),true);
+eq(html.includes('class="hname">Registro Cassa</span>'),true);
+eq(html.includes('<span class="hl">Patrimonio totale</span>'),false);
+eq(html.includes('Patrimonio totale · ${monthName}'),true);
 eq(html.includes('Saldo conti inclusi'),false);
 eq(html.includes('Patrimonio previsto fine mese'),true);
+eq(html.includes('Composizione patrimonio'),false);
+eq(html.includes('Hai messo da parte'),false);
+eq(html.includes('Investimenti e patrimonio'),false);
 
 // --- calendario-heatmap ---
 const heat = heatDays(dashTx.concat([
@@ -298,17 +303,17 @@ eq(amtFitPx('1.000,00 €',30,8) > amtFitPx('100.000,00 €',30,8),true);
 
 
 // --- grafica v5: temi/testo/layout Home (migrazione sicura) ---
-eq(normLook(null),{theme:'petrolio',text:'m',home:{order:['confronto','previsione','composizione','modelli','scadenze','recenti'],hidden:[]},widgetBg:'petrolio',widgetPat:true});
+eq(normLook(null),{theme:'petrolio',text:'m',home:{order:['confronto','previsione','modelli','scadenze','recenti'],hidden:[]},widgetBg:'petrolio',widgetPat:true});
 eq(normLook({theme:'blu',text:'l',widgetBg:'trasparente'}).theme,'blu');
 eq(normLook({theme:'boh',text:'xxl',widgetBg:'rosso'}).theme,'petrolio');
 eq(normLook({theme:'boh',text:'xxl',widgetBg:'rosso'}).text,'m');
-eq(normLook('vecchio').home.order.length,6);
+eq(normLook('vecchio').home.order.length,5);
 // layout: ordine parziale completato, duplicati e chiavi ignote rimossi, hidden filtrata
 eq(homeLayoutClean({order:['recenti','recenti','xxx','modelli'],hidden:['modelli','xxx','modelli']}),
-   {order:['recenti','modelli','confronto','previsione','composizione','scadenze'],hidden:['modelli']});
+   {order:['recenti','modelli','confronto','previsione','scadenze'],hidden:['modelli']});
 eq(homeLayoutClean(null).hidden,[]);
 eq(homeLayoutClean({order:'no',hidden:'no'}).order,
-   ['confronto','previsione','composizione','modelli','scadenze','recenti']);
+   ['confronto','previsione','modelli','scadenze','recenti']);
 // swipe: soglia, direzione, gesto verticale ignorato
 eq(swipeAction(90,10),'dup');
 eq(swipeAction(-90,10),'del');
@@ -451,7 +456,7 @@ eq(packLiq2.summary.total,packLiq.summary.total);
 // snapshot: liq secondo modalita' (manuale, non somma conti)
 const snapMan={k:'2026-12',total:patMan.total,inv:patMan.inv,liq:patMan.liq,pens:patMan.pens,cred:0,debt:0,at:'2026-12-31'};
 eq(snapUpsert([],snapMan)[0].liq,426000);
-eq(html.includes('Importo separato che aggiorni tu'),true);
+eq(html.includes('La aggiorni tu; acquisti e cedole'),true);
 // nomi UI: niente "secchio", Fondo casa / Fondo lungo termine
 eq(/secchio/i.test(html),false);
 eq(html.includes('Fondo casa')&&html.includes('Fondo lungo termine'),true);
@@ -470,8 +475,8 @@ eq(balanceSeries(invTx,0,['Banca'],[{k:'2026-12',end:'2026-12-31'}])[0].v,155000
 // heatmap spese non inquinata dall'acquisto
 eq(heatDays(invTx,2026,12,31)[1],0); eq(heatDays(invTx,2026,12,31)[3],5000);
 // home layout: card patrimonio presente, vecchi layout la ricevono in coda
-eq(homeLayoutClean(null).order.includes('composizione'),true);
-eq(homeLayoutClean({order:['recenti'],hidden:[]}).order.includes('composizione'),true);
+eq(homeLayoutClean(null).order.includes('composizione'),false);
+eq(homeLayoutClean({order:['recenti','composizione'],hidden:['composizione']}).order.includes('composizione'),false);
 
 
 // --- parser Teleborsa (fixture finte, offline) ---

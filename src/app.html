@@ -614,6 +614,12 @@ svg.i{stroke-width:1.7}
 /* header e navigazione */
 .hv{line-height:1.1}
 .htot{min-width:0}
+.hbrand{display:flex;align-items:center;justify-content:center;gap:9px;min-width:0;padding:8px 2px;border-radius:999px}
+.hbrand:active{transform:scale(.98)}
+.hmark{width:9px;height:9px;border-radius:50%;background:var(--lime);box-shadow:0 0 0 5px color-mix(in srgb,var(--lime) 18%,transparent);flex:none}
+.hname{font-size:20px;font-weight:650;letter-spacing:.01em;color:#f5f1e6;white-space:nowrap}
+html[data-theme="light"] .hname{color:#f5f1e6}
+html[data-look="amoled"] .hname{color:var(--ink)}
 .top .ib{transition:background .15s,transform .12s}
 .top .ib:active{transform:scale(.92)}
 .nb{transition:background .18s,color .18s,transform .12s}
@@ -1184,17 +1190,17 @@ const isEncBackup=text=>{try{const o=JSON.parse(text);return !!(o&&o.app==='regi
 
 /* --- grafica v5: preferenze aspetto (pure, testate) --- */
 const LOOK_THEMES=['petrolio','blu','viola','sabbia','amoled'];
-const HOME_CARDS=['confronto','previsione','composizione','modelli','scadenze','recenti'];
+const HOME_CARDS=['confronto','previsione','modelli','scadenze','recenti'];
 function homeLayoutClean(h){
   const def={order:HOME_CARDS.slice(),hidden:[]};
   if(!h||typeof h!=='object') return def;
   const seen=new Set(),order=[];
   for(const k0 of (Array.isArray(h.order)?h.order:[])){
-    const k=k0==='patrimonio'?'composizione':k0; /* migrazione card rinominata */
+    const k=k0; /* 'composizione'/'patrimonio' rimossi: duplicavano la tab Patrimonio */
     if(HOME_CARDS.includes(k)&&!seen.has(k)){seen.add(k);order.push(k)}
   }
   for(const k of HOME_CARDS) if(!seen.has(k)) order.push(k);
-  const hidden=[...new Set((Array.isArray(h.hidden)?h.hidden:[]).map(k=>k==='patrimonio'?'composizione':k).filter(k=>HOME_CARDS.includes(k)))];
+  const hidden=[...new Set((Array.isArray(h.hidden)?h.hidden:[]).filter(k=>HOME_CARDS.includes(k)))];
   return {order,hidden};
 }
 function normLook(l){
@@ -1898,16 +1904,14 @@ function bindScrub(){
 }
 let _hdrHtml='',_navHtml='';
 function renderHeader(){
-  const tot=patNow().total;
   const _hh=`<div class="hrow"><button class="ib" data-act="settings" aria-label="Impostazioni">${ic('user')}</button>
-    <button class="htot" data-act="tab" data-v="pat" aria-label="Vai al patrimonio"><span class="hl">Patrimonio totale</span><span class="hv num${tot>=0?' big':''}"${fitA(fmtE(tot),34,11.5)}>${fmtE(tot)}</span></button>
+    <button class="hbrand" data-act="tab" data-v="home" aria-label="Registro Cassa, vai alla Home"><span class="hmark" aria-hidden="true"></span><span class="hname">Registro Cassa</span></button>
     <button class="ib" data-act="eye" aria-label="${S.meta.priv&&S.meta.priv.hide?'Mostra gli importi':'Nascondi gli importi'}">${ic(S.meta.priv&&S.meta.priv.hide?'eyeoff':'eye')}</button>
     <button class="ib" data-act="${S.tab==='tx'?'search':S.tab==='pat'?'invliq':'editcats'}" aria-label="${S.tab==='tx'?'Cerca':S.tab==='pat'?'Modifica liquidità':'Gestisci categorie'}">${ic(S.tab==='tx'?'search':'pencil')}</button></div>
     ${(S.tab==='home'||S.tab==='pat'||(S.tab==='sum'&&(S.sview==='yy'||S.sview==='cmp')))?'':`<div class="hper"><button class="ib sm" data-act="prev" aria-label="Periodo precedente">${ic('lleft')}</button>
     <button class="pill" data-act="month">${ic('cal')}<span>${perLabel()}</span>${ic('down')}</button>
     <button class="ib sm" data-act="next" aria-label="Periodo successivo">${ic('rright')}</button></div>${S.per.k==='m'&&mst()>1?(()=>{const r=perRange();return `<div class="psub">${+r.from.slice(8)} ${MESI[+r.from.slice(5,7)-1]} – ${+r.to.slice(8)} ${MESI[+r.to.slice(5,7)-1]}</div>`})():''}`}`;
   if(_hh!==_hdrHtml){_hdrHtml=_hh;$('#hdr').innerHTML=_hh}
-  const hv=$('.hv'); if(hv&&tot<0) hv.classList.remove('big');
 }
 function renderNav(){
   const items=[['home','Home','home'],['cat','Categorie','pie'],['tx','Movimenti','list'],['pat','Patrimonio','chart'],['sum','Analisi','bars']];
@@ -2178,7 +2182,6 @@ function vSum(v){
     return {c,a,subs,w:a/max1*100,p:a/tot*100};
   }).filter(Boolean).sort((a,b)=>b.a-a.a);
   v.innerHTML=segHtml()+(ongoing0?'<p class="small" style="text-align:center;margin:0 0 8px">Periodo in corso: totali fino a oggi, movimenti pianificati futuri esclusi.</p>':'')+`
-  <div class="bil"><span>Bilancio</span><b class="num ${net>=0?'pos':'neg'}"${fitA((net<0?'−':'')+fmtE(Math.abs(net)),34,13)}>${net<0?'−':''}${fmtE(Math.abs(net))}</b></div>
   <div class="duo"><button class="u${t==='u'?' sel':''}" data-act="rtype" data-v="u"><span>Spese</span><b class="num"${fitA(fmtE(sums.tu),25,10)}>${fmtE(sums.tu)}</b></button><button class="e${t==='e'?' sel':''}" data-act="rtype" data-v="e"><span>Entrate</span><b class="num"${fitA(fmtE(sums.te),25,10)}>${fmtE(sums.te)}</b></button></div>
   <div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${t==='u'?'Spese':'Entrate'} nel periodo">${g}</svg></div>
   <div class="tiles">${tiles.map(([l,x,m])=>`<div class="tile">${l}<b class="num ${m?'neg':''}"${fitA(x,20,8.4)}>${x}</b></div>`).join('')}</div>
@@ -3015,7 +3018,7 @@ function safetyBlock(){
   return `<div class="sec">Copia di sicurezza</div><p class="small" style="margin:0 0 10px">Prima di importare, sostituire o cancellare i dati, l’app ne salva da sola una copia. ${o?`Ultima: <b>${esc(o.label)}</b>, il ${new Date(o.at).toLocaleDateString('it-IT',{day:'numeric',month:'long',year:'numeric'})}, con <span class="num">${o.tx.length.toLocaleString('it-IT')}</span> movimenti.`:'Nessuna copia finora.'}</p>`+
   (o?(S.confirm==='rest'?`<div class="row"><button class="btn pri" data-act="restok">Sì, ripristina</button><button class="btn" data-act="restcancel">Annulla</button></div><p class="small" style="margin-top:8px">I dati di adesso verranno a loro volta salvati come copia di sicurezza.</p>`:`<button class="btn" data-act="rest">Ripristina questa copia</button>`):'');
 }
-const HOME_LABELS={confronto:'Spese vs mese scorso',previsione:'Previsione fine mese',composizione:'Composizione patrimonio',modelli:'Modelli rapidi',scadenze:'Prossime scadenze',recenti:'Ultimi movimenti'};
+const HOME_LABELS={confronto:'Spese vs mese scorso',previsione:'Previsione fine mese',modelli:'Modelli rapidi',scadenze:'Prossime scadenze',recenti:'Ultimi movimenti'};
 function sHomeLayout(){
   const L=look().home;
   return sheetShell('Personalizza la Home',`<button class="btn sm" data-act="disp" style="margin-bottom:10px">‹ Visualizzazione</button>
@@ -3038,8 +3041,6 @@ function sSettings(){
   <div class="sec">Strumenti</div>
   <button class="lrow" data-act="rec"><span>Movimenti ricorrenti<span class="s">${(S.meta.rec||[]).length?(S.meta.rec.length+(S.meta.rec.length===1?' regola attiva':' regole attive')):'Affitto, abbonamenti, rate: si creano da soli'}</span></span>${ic('chev')}</button>
   <button class="lrow" data-act="goals"><span>Obiettivi di risparmio<span class="s">${(S.meta.goals||[]).length?(S.meta.goals.length+(S.meta.goals.length===1?' obiettivo':' obiettivi')):'Una cifra da mettere da parte, con avanzamento'}</span></span>${ic('chev')}</button>
-  <button class="lrow" data-act="tab" data-v="pat"><span>Investimenti e patrimonio<span class="s">Posizioni, PAC, cedole, totale complessivo</span></span>${ic('chev')}</button>
-  <button class="lrow" data-act="nw"><span>Andamento del patrimonio<span class="s">Snapshot mensili del totale</span></span>${ic('chev')}</button>
   <button class="lrow" data-act="tax"><span>Riepilogo per la dichiarazione<span class="s">Spese sanitarie e donazioni, anno per anno</span></span>${ic('chev')}</button>
   <button class="lrow" data-act="tpls"><span>Modelli rapidi<span class="s">${(S.meta.tpl||[]).length?(S.meta.tpl.length+(S.meta.tpl.length===1?' modello':' modelli'))+' dalla Home con un tocco':'Movimenti frequenti con un tocco'}</span></span>${ic('chev')}</button>
   <div class="sec">Privacy</div>
@@ -3270,7 +3271,6 @@ function vHome(v){
     <div class="hl2">Patrimonio totale · ${monthName} ${cur.y}</div>
     <div class="hv2 num" data-cu="${F.P.total}"${fitA(fmtE(F.P.total),44,12)}>${fmtE(F.P.total)}</div>
     <div class="hs">Investimenti <b class="num">${fmtE(F.P.inv)}</b> · liquidità <b class="num">${fmtE(F.P.liq)}</b>${patVar(1)?' · mese <b class="num '+(patVar(1).d>=0?'pos':'neg')+'">'+signE(patVar(1).d)+'</b>':''}</div>
-    <div class="hs">${saved>=0?'Hai messo da parte':'Sei sotto di'} <b class="num">${fmtE(Math.abs(saved))}</b> questo mese</div>
     ${F.sm.e>0?`<div class="hbar"><i style="width:${Math.min(100,Math.round(F.sm.u/F.sm.e*100))}%"></i></div><div class="hbarlab"><span>Spese sul reddito del mese</span><span class="num">${Math.round(F.sm.u/F.sm.e*100)}%</span></div>`:''}
     <div class="hrow2">
       <div class="hchip"><span>Entrate</span><b class="num" data-cu="${F.sm.e}"${fitA(fmtE(F.sm.e),17.5,7.9)}>${fmtE(F.sm.e)}</b></div>
@@ -3286,11 +3286,6 @@ function vHome(v){
     previsione:`<section class="card"><h3>Patrimonio previsto fine mese</h3>
       <div class="bigv num ${F.pf.proj<0?'neg':''}"${fitA(fmtE(F.pf.proj),30,8)}>${fmtE(F.pf.proj)}</div>
       <p class="small" style="margin:4px 0 0">Stima al ${+F.r.to.slice(8)} ${MESI[+F.r.to.slice(5,7)-1]}. <button data-act="fcinfo" style="color:var(--accent);font-weight:600;padding:8px 4px;margin:-8px 0">Come è calcolata</button></p></section>`,
-    composizione:(()=>{const I=inv();if(!I.pos.length&&!I.manual.length)return `<section class="card"><h3>Composizione patrimonio</h3><p class="small" style="margin:4px 0 8px">Investimenti, pensione e totale complessivo in una vista.</p><button class="btn sm pri" data-act="tab" data-v="pat">Apri Patrimonio</button></section>`;
-      const P=F.P;
-      return `<button class="card" data-act="tab" data-v="pat" style="width:100%;text-align:left"><h3>Composizione patrimonio</h3>
-      ${allocBar([{l:'Fondo lungo termine',v:P.lungo,c:'#26a69a'},{l:'Fondo casa',v:P.casa,c:'#f5a623'},{l:'Liquidità',v:P.liq,c:'#3fa4f0'},{l:'Fondi pensione',v:P.pens,c:'#8e44ad'},{l:'Crediti',v:P.cred,c:'#7cb342'},{l:'Altro',v:P.altro,c:'#607d8b'}],Math.max(1,P.lungo+P.casa+P.liq+P.pens+P.cred+P.altro))}
-      <p class="small" style="margin:6px 0 0">Guadagno investimenti <span class="num ${P.gain>=0?'pos':'neg'}">${signE(P.gain)}</span></p></button>`})(),
     modelli:`<div class="sec2"><h3>Modelli rapidi</h3><button data-act="tpls">Gestisci</button></div>
   ${tpl.length?`<div class="tplrow">${tpl.map(tplCard).join('')}</div>`
     :`<button class="lrow" data-act="tplnew"><span>${ic('tpl',20)} Crea il primo modello<span class="s">Es. caffè, spesa, benzina: un tocco e il movimento è registrato</span></span>${ic('chev')}</button>`}`,
@@ -3491,8 +3486,7 @@ function vPat(v){
     <div class="hv2 num"${fitA(fmtE(P.total),44,12)}>${fmtE(P.total)}</div>
     <div class="hs">${vm?`Mese scorso <b class="num ${vm.d>=0?'pos':'neg'}">${signE(vm.d)}</b>`:''}${vm&&vy?' · ':''}${vy?`12 mesi <b class="num ${vy.d>=0?'pos':'neg'}">${signE(vy.d)}</b>`:(!vm&&!vy?'Lo storico si costruisce con gli snapshot mensili automatici':'')}</div>
     <div class="hrow2">
-      <div class="hchip"><span>Investimenti</span><b class="num"${fitA(fmtE(P.inv),17.5,7.9)}>${fmtE(P.inv)}</b></div>
-      <div class="hchip"><span>Liquidità</span><b class="num"${fitA(fmtE(P.liq),17.5,7.9)}>${fmtE(P.liq)}</b></div>
+      <div class="hchip"><span>Investito</span><b class="num"${fitA(fmtE(P.invested),17.5,7.9)}>${fmtE(P.invested)}</b></div>
       <div class="hchip"><span>Guadagno inv.</span><b class="num ${P.gain>=0?'pos':'neg'}"${fitA(signE(P.gain),17.5,7.9)}>${signE(P.gain)}</b></div>
     </div>
   </section>
@@ -3507,12 +3501,11 @@ function vPat(v){
       {l:'Liquidità',v:P.liq,c:'#3fa4f0'},{l:'Fondi pensione',v:P.pens,c:'#8e44ad'},
       {l:'Crediti',v:P.cred,c:'#7cb342'},{l:'Altro',v:P.altro,c:'#607d8b'}],
       Math.max(1,P.lungo+P.casa+P.liq+P.pens+P.cred+P.altro))}
-    <button class="lrow" data-act="invliq" style="width:100%;text-align:left;margin-top:8px"><span><b>Liquidità</b><span class="s">Importo separato che aggiorni tu. Tocca per cambiarlo.</span></span><span class="num">${fmtE(P.liq)}</span></button>
-    <p class="small" style="margin:4px 0 0">Acquisti, vendite e cedole registrati aggiornano la liquidità da soli.${P.debt?` Debiti sottratti: <b class="num">${fmtE(P.debt)}</b>.`:''}</p>
-    ${I.priceAt?`<p class="small" style="margin:6px 0 0">Prezzi aggiornati il ${new Date(I.priceAt).toLocaleDateString('it-IT')} (${esc(I.priceSrc||'auto')}). ETF da Yahoo, bond da Teleborsa: chiusure giornaliere, non tempo reale. Il prezzo manuale di una posizione vale solo se più recente di quello automatico.</p>`:'<p class="small" style="margin:6px 0 0">Prezzi automatici non ancora scaricati: tocca “Aggiorna prezzi” o imposta il prezzo a mano nella posizione.</p>'}
+    <button class="lrow" data-act="invliq" style="width:100%;text-align:left;margin-top:8px"><span><b>Liquidità</b><span class="s">La aggiorni tu; acquisti e cedole la muovono da soli. Tocca per cambiarla.</span></span><span class="num" style="white-space:nowrap;flex:none">${fmtE(P.liq)}</span></button>
+    ${P.debt?`<p class="small" style="margin:4px 0 0">Debiti sottratti: <b class="num">${fmtE(P.debt)}</b>.</p>`:''}
+    ${I.priceAt?`<p class="small" style="margin:6px 0 0">Prezzi al ${new Date(I.priceAt).toLocaleDateString('it-IT')}: ETF Yahoo, bond Teleborsa (chiusure giornaliere).</p>`:'<p class="small" style="margin:6px 0 0">Prezzi automatici non ancora scaricati: tocca “Aggiorna prezzi” o imposta il prezzo a mano nella posizione.</p>'}
   </section>
-  ${I.houseTarget>0?`<section class="card"><h3>Fondo casa</h3>
-    <div class="bigv num"${fitA(fmtE(P.casa),30,10)}>${fmtE(P.casa)}</div>
+  ${I.houseTarget>0?`<section class="card"><h3>Obiettivo Fondo casa</h3>
     <div class="gbar"><i style="width:${house}%"></i></div>
     <p class="small" style="margin:4px 0 0">${house.toFixed(0)}% dell’obiettivo ${fmtE(I.houseTarget)}${P.casa<I.houseTarget?' · mancano '+fmtE(I.houseTarget-P.casa):' · obiettivo raggiunto'}</p></section>`:''}
   <div class="sec2"><h3>Posizioni</h3><button data-act="invnewpos">Nuova</button></div>
@@ -3534,21 +3527,7 @@ function vPat(v){
   <div class="sec2"><h3>Pensione, crediti, debiti</h3><button data-act="invnewman">Nuova voce</button></div>
   ${I.manual.length?I.manual.map(m=>`<button class="lrow" data-act="invman" data-id="${esc(m.id)}"><span><b>${esc(m.name)}</b><span class="s">${{pensione:'Fondo pensione',credito:'Credito',debito:'Debito',altro:'Altro'}[m.kind]}${m.updated?' · aggiornato '+dShort(m.updated):''}</span></span><span class="num ${m.kind==='debito'?'neg':''}">${m.kind==='debito'?'−':''}${fmtE(Math.abs(m.amount))}</span></button>`).join('')
     :'<p class="small" style="margin:0 2px">Aggiungi fondi pensione, crediti e debiti con aggiornamento manuale mensile.</p>'}
-  ${I.snaps.length>1?`<section class="card" style="margin-top:14px"><h3>Andamento patrimonio</h3>${patChart(I.snaps)}<p class="small" style="margin:4px 0 0">Snapshot mensili automatici (ultimo valore del mese).</p></section>`:''}`;
-}
-function patChart(snaps){
-  const pts=snaps.slice(-24);
-  const W=340,H=150,top=10,L=8,R=8,ph=H-top-22,pw=W-L-R;
-  let mn=Math.min(...pts.map(p=>p.total)),mx=Math.max(...pts.map(p=>p.total));
-  if(mx===mn){mx+=10000;mn-=10000}
-  const X=i=>L+pw*i/(pts.length-1),Y=v=>top+ph-(v-mn)/(mx-mn)*ph;
-  const line=pts.map((p,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(p.total).toFixed(1)).join('');
-  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Andamento patrimonio">
-  <path d="${line}L${X(pts.length-1)} ${top+ph}L${X(0)} ${top+ph}Z" fill="color-mix(in srgb,var(--pos) 16%,transparent)"/>
-  <path d="${line}" fill="none" stroke="var(--pos)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
-  <circle cx="${X(pts.length-1)}" cy="${Y(pts[pts.length-1].total)}" r="4.5" fill="var(--pos)"/>
-  <text class="ax" x="${L}" y="${H-4}">${pts[0].k}</text>
-  <text class="ax" x="${W-R}" y="${H-4}" text-anchor="end">${pts[pts.length-1].k}</text></svg></div>`;
+  `;
 }
 const invPosById=id=>inv().pos.find(p=>p.id===id);
 function sInvPos(){
